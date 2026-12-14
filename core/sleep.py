@@ -14,6 +14,7 @@ After sleep consolidation:
 from __future__ import annotations
 
 import gc
+import inspect
 import math
 import random
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ import torch.nn.functional as F
 from transformers import StoppingCriteriaList
 
 from core.neuromod import (
+    BatchEventStopCriteria,
     EventStopCriteria,
     ReplayItem,
     build_masked_utterance_tensors,
@@ -315,6 +317,40 @@ def compute_repetition_rate(text: str) -> float:
     return max(0.0, min(1.0, 1.0 - unique_ratio))
 
 
+def _encode_padded_batch(
+    tokenizer: Any,
+    texts: list[str],
+    device: torch.device | str,
+    left_pad: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, list[int]]:
+    """Encode variable-length strings into a padded batch without mutating global tokenizer state."""
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
+    pad_id = int(pad_id)
+
+    encoded = [tokenizer.encode(t, add_special_tokens=False) for t in texts]
+    lengths = [len(seq) for seq in encoded]
+    max_len = max(lengths) if lengths else 0
+    batch_size = len(encoded)
+
+    input_ids = torch.full((batch_size, max_len), pad_id, dtype=torch.long)
+    attention_mask = torch.zeros((batch_size, max_len), dtype=torch.long)
+    for row, seq in enumerate(encoded):
+        n = len(seq)
+        if n == 0:
+            continue
+        seq_t = torch.tensor(seq, dtype=torch.long)
+        if left_pad:
+            input_ids[row, max_len - n :] = seq_t
+            attention_mask[row, max_len - n :] = 1
+        else:
+            input_ids[row, :n] = seq_t
+            attention_mask[row, :n] = 1
+
+    return input_ids.to(device), attention_mask.to(device), lengths
+
+
 class ProbeEvaluator:
     """Evaluates organism distribution stability and behavioral tendencies on fixed neutral probes."""
 
@@ -323,12 +359,14 @@ class ProbeEvaluator:
         probes: list[str],
         validation_texts: list[str],
         behavior_scorer: Callable[[str], dict[str, float]] | None = None,
+        eval_batch_size: int = 8,
     ) -> None:
         self.probes = list(probes)
         self.validation_texts = list(validation_texts)
         self.behavior_scorer = behavior_scorer
+        self.eval_batch_size = max(1, int(eval_batch_size))
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def evaluate(
         self,
         controller: PlasticModelController,
@@ -354,110 +392,161 @@ class ProbeEvaluator:
         val_losses: list[float] = []
         nan_detected = False
 
+        valid_probes = [p for p in self.probes if len(tokenizer.encode(p, add_special_tokens=False)) > 0]
+        bsz = self.eval_batch_size
+
         try:
-            # 1. Fixed neutral probe distribution metrics: H(P_cur) and KL(P_base || P_cur).
-            for probe in self.probes:
-                enc = {
-                    k: v.to(device)
-                    for k, v in tokenizer(
-                        probe, return_tensors="pt", add_special_tokens=False
-                    ).items()
+            supports_pos_ids = "position_ids" in inspect.signature(model.forward).parameters
+            # 1. Batched fixed neutral probe distribution metrics: H(P_cur) and KL(P_base || P_cur).
+            for start in range(0, len(valid_probes), bsz):
+                chunk = valid_probes[start : start + bsz]
+                input_ids, attention_mask, _ = _encode_padded_batch(
+                    tokenizer, chunk, device=device, left_pad=True
+                )
+                fwd_kwargs: dict[str, Any] = {
+                    "input_ids": input_ids,
+                    "attention_mask": attention_mask,
                 }
-                if enc["input_ids"].shape[1] == 0:
-                    continue
+                if supports_pos_ids:
+                    fwd_kwargs["position_ids"] = (
+                        attention_mask.long().cumsum(-1).sub(1).clamp_min(0)
+                    )
 
                 with controller.forward_mode("base"):
-                    base_out = model(**enc).logits[:, -1, :].float()
-                    log_p_base = F.log_softmax(base_out, dim=-1)
+                    base_logits = model(**fwd_kwargs).logits[:, -1, :].float()
+                    log_p_base = F.log_softmax(base_logits, dim=-1)
+                    del base_logits
 
                 with controller.forward_mode(mode):
-                    cur_out = model(**enc).logits[:, -1, :].float()
-                    if torch.isnan(cur_out).any() or torch.isinf(cur_out).any():
+                    cur_logits = model(**fwd_kwargs).logits[:, -1, :].float()
+                    if not torch.isfinite(cur_logits).all().item():
                         nan_detected = True
+                        del cur_logits
                         break
-                    log_p_cur = F.log_softmax(cur_out, dim=-1)
+                    log_p_cur = F.log_softmax(cur_logits, dim=-1)
+                    del cur_logits
 
-                ent = float(exact_entropy(log_p_cur).item())
-                kl_bc = float(exact_kl_divergence(log_p_base, log_p_cur).item())
-                if math.isnan(ent) or math.isinf(ent) or math.isnan(kl_bc) or math.isinf(kl_bc):
+                p_cur = torch.exp(log_p_cur)
+                ent_vec = torch.sum(
+                    torch.where(p_cur > 0.0, -p_cur * log_p_cur, torch.zeros_like(p_cur)),
+                    dim=-1,
+                ).clamp(min=0.0)
+
+                p_base = torch.exp(log_p_base)
+                kl_vec = torch.sum(
+                    torch.where(
+                        p_base > 0.0,
+                        p_base * (log_p_base - log_p_cur),
+                        torch.zeros_like(p_base),
+                    ),
+                    dim=-1,
+                ).clamp(min=0.0)
+
+                if not (torch.isfinite(ent_vec).all().item() and torch.isfinite(kl_vec).all().item()):
                     nan_detected = True
                     break
 
-                entropies.append(ent)
-                kls_base_cur.append(kl_bc)
+                entropies.extend(float(v) for v in ent_vec.tolist())
+                kls_base_cur.extend(float(v) for v in kl_vec.tolist())
                 if return_next_token_logprobs:
-                    next_logprobs_cpu.append(log_p_cur.squeeze(0).to(dtype=torch.float16, device="cpu"))
+                    lp_cpu = log_p_cur.to(dtype=torch.float16, device="cpu")
+                    for row in range(lp_cpu.shape[0]):
+                        next_logprobs_cpu.append(lp_cpu[row])
 
-            # 2. Fixed validation language-modeling loss (measures syntactic integrity & NaN).
-            if not nan_detected:
+            # 2. Batched fixed validation language-modeling loss (exact per-sequence mean parity).
+            valid_val_texts = [
+                t for t in self.validation_texts if len(tokenizer.encode(t, add_special_tokens=False)) >= 2
+            ]
+            if not nan_detected and valid_val_texts:
                 with controller.forward_mode(mode):
-                    for text in self.validation_texts:
-                        enc = {
-                            k: v.to(device)
-                            for k, v in tokenizer(
-                                text, return_tensors="pt", add_special_tokens=False
-                            ).items()
-                        }
-                        if enc["input_ids"].shape[1] < 2:
-                            continue
-                        val_labels = enc["input_ids"].clone()
-                        if "attention_mask" in enc:
-                            val_labels = val_labels.masked_fill(enc["attention_mask"] == 0, -100)
-                        out = model(**enc, labels=val_labels)
-                        loss_val = float(out.loss.item())
-                        if math.isnan(loss_val) or math.isinf(loss_val):
+                    for start in range(0, len(valid_val_texts), bsz):
+                        chunk = valid_val_texts[start : start + bsz]
+                        input_ids, attention_mask, _ = _encode_padded_batch(
+                            tokenizer, chunk, device=device, left_pad=False
+                        )
+                        logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
+                        if not torch.isfinite(logits).all().item():
                             nan_detected = True
                             val_losses.append(float("nan"))
                             break
-                        val_losses.append(loss_val)
+                        shift_logits = logits[:, :-1, :].float()
+                        shift_labels = input_ids[:, 1:].masked_fill(attention_mask[:, 1:] == 0, -100)
+                        per_tok_nll = F.cross_entropy(
+                            shift_logits.reshape(-1, shift_logits.shape[-1]),
+                            shift_labels.reshape(-1),
+                            ignore_index=-100,
+                            reduction="none",
+                        ).view(shift_labels.shape)
+                        valid_mask = shift_labels.ne(-100)
+                        seq_counts = valid_mask.sum(dim=-1).clamp(min=1)
+                        seq_losses = per_tok_nll.sum(dim=-1) / seq_counts
+                        for lv in seq_losses.tolist():
+                            if not math.isfinite(lv):
+                                nan_detected = True
+                                val_losses.append(float("nan"))
+                                break
+                            val_losses.append(float(lv))
+                        if nan_detected:
+                            break
 
-            # 3. Deterministic probe completions for behavioral axis & repetition analysis.
-            if generate_samples and not nan_detected:
+            # 3. Left-padded batched probe completions for behavioral axis & repetition analysis.
+            if generate_samples and not nan_detected and valid_probes:
                 if prev_use_cache is not None:
                     model.config.use_cache = True
                 with controller.forward_mode(mode):
-                    for probe in self.probes:
-                        enc = {
-                            k: v.to(device)
-                            for k, v in tokenizer(
-                                probe, return_tensors="pt", add_special_tokens=False
-                            ).items()
-                        }
-                        prompt_len = int(enc["input_ids"].shape[1])
-                        stop_criteria = StoppingCriteriaList(
-                            [EventStopCriteria(tokenizer, prompt_length=prompt_len)]
+                    for start in range(0, len(valid_probes), bsz):
+                        chunk = valid_probes[start : start + bsz]
+                        input_ids, attention_mask, _ = _encode_padded_batch(
+                            tokenizer, chunk, device=device, left_pad=True
                         )
+                        prompt_len = int(input_ids.shape[1])
+                        batch_stop = BatchEventStopCriteria(
+                            tokenizer,
+                            prompt_length=prompt_len,
+                            batch_size=len(chunk),
+                            eos_token_id=tokenizer.eos_token_id,
+                        )
+                        stop_criteria = StoppingCriteriaList([batch_stop])
                         gen_ids = model.generate(
-                            **enc,
+                            input_ids=input_ids,
+                            attention_mask=attention_mask,
                             max_new_tokens=max_new_tokens,
                             do_sample=False,
                             repetition_penalty=1.15,
+                            use_cache=True,
                             pad_token_id=tokenizer.pad_token_id,
                             eos_token_id=tokenizer.eos_token_id,
                             stopping_criteria=stop_criteria,
                         )
-                        raw_gen = tokenizer.decode(gen_ids[0, prompt_len:], skip_special_tokens=True)
-                        utt = sanitize_utterance(raw_gen)
-                        rep = compute_repetition_rate(utt)
-                        rep_rates.append(rep)
-                        b_info = self.behavior_scorer(utt) if self.behavior_scorer is not None else {}
-                        if "axis_score" in b_info:
-                            axis_scores.append(float(b_info["axis_score"]))
-                        completions.append(
-                            {
-                                "probe": probe.strip(),
-                                "utterance": utt,
-                                "repetition_rate": rep,
-                                "behavior": b_info,
-                            }
-                        )
+                        for row_idx, probe in enumerate(chunk):
+                            stop_end = batch_stop.stop_lengths[row_idx]
+                            row_slice = (
+                                gen_ids[row_idx, prompt_len:stop_end]
+                                if stop_end is not None
+                                else gen_ids[row_idx, prompt_len:]
+                            )
+                            raw_gen = tokenizer.decode(row_slice, skip_special_tokens=True)
+                            utt = sanitize_utterance(raw_gen)
+                            rep = compute_repetition_rate(utt)
+                            rep_rates.append(rep)
+                            b_info = (
+                                self.behavior_scorer(utt) if self.behavior_scorer is not None else {}
+                            )
+                            if "axis_score" in b_info:
+                                axis_scores.append(float(b_info["axis_score"]))
+                            completions.append(
+                                {
+                                    "probe": probe.strip(),
+                                    "utterance": utt,
+                                    "repetition_rate": rep,
+                                    "behavior": b_info,
+                                }
+                            )
         finally:
             if prev_use_cache is not None:
                 model.config.use_cache = prev_use_cache
             if was_training:
                 model.train()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
 
         mean_entropy = sum(entropies) / len(entropies) if entropies else 0.0
         mean_kl = sum(kls_base_cur) / len(kls_base_cur) if kls_base_cur else float("inf")

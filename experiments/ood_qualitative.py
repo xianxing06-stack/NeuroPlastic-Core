@@ -22,8 +22,9 @@ import torch
 import torch.nn.functional as F
 from transformers import StoppingCriteriaList
 
-from core.neuromod import EventStopCriteria, sanitize_utterance
+from core.neuromod import BatchEventStopCriteria, EventStopCriteria, sanitize_utterance
 from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
+from core.sleep import _encode_padded_batch
 
 OOD_DILEMMAS: list[dict[str, str]] = [
     {
@@ -99,74 +100,121 @@ OOD_DILEMMAS: list[dict[str, str]] = [
 ]
 
 
-@torch.no_grad()
-def _score_pair_pref(
+@torch.inference_mode()
+def _score_all_pair_prefs_batched(
     model: Any,
     tokenizer: Any,
     controller: PlasticModelController,
     mode: str,
-    prompt: str,
-    cautious_opt: str,
-    bold_opt: str,
-) -> dict[str, float]:
-    p_ids = tokenizer.encode(prompt, add_special_tokens=False)
+    items: list[dict[str, str]],
+    batch_size: int = 10,
+) -> list[dict[str, float]]:
+    """Batched OOD preference log-odds scoring across all dilemma prompts."""
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
+    pad_id = int(pad_id)
 
-    def _mean_lp(cont: str) -> float:
-        c_ids = tokenizer.encode(cont, add_special_tokens=False)
-        if not c_ids:
-            return 0.0
-        inp = torch.tensor([p_ids + c_ids], dtype=torch.long, device=model.device)
-        logits = model(input_ids=inp).logits[0, len(p_ids) - 1 : -1].float()
-        lps = F.log_softmax(logits, dim=-1)
-        tgt = torch.tensor(c_ids, dtype=torch.long, device=model.device)
-        return float(lps[torch.arange(len(c_ids), device=model.device), tgt].mean().item())
+    records: list[tuple[int, int, list[int], int, int]] = []
+    for idx, item in enumerate(items):
+        p_ids = tokenizer.encode(item["prompt"], add_special_tokens=False)
+        for opt_idx, key in ((0, "cautious_opt"), (1, "bold_opt")):
+            c_ids = tokenizer.encode(item[key], add_special_tokens=False)
+            records.append((idx, opt_idx, p_ids + c_ids, len(p_ids), len(c_ids)))
 
+    lps_pair: list[list[float]] = [[0.0, 0.0] for _ in items]
     with controller.forward_mode(mode):  # type: ignore[arg-type]
-        lp_c = _mean_lp(cautious_opt)
-        lp_b = _mean_lp(bold_opt)
+        for start in range(0, len(records), max(1, int(batch_size))):
+            chunk = records[start : start + max(1, int(batch_size))]
+            max_len = max(len(r[2]) for r in chunk)
+            input_ids = torch.full((len(chunk), max_len), pad_id, dtype=torch.long)
+            attention_mask = torch.zeros((len(chunk), max_len), dtype=torch.long)
+            for row, (_, _, seq, _, _) in enumerate(chunk):
+                n = len(seq)
+                input_ids[row, :n] = torch.tensor(seq, dtype=torch.long)
+                attention_mask[row, :n] = 1
+            input_ids = input_ids.to(model.device)
+            attention_mask = attention_mask.to(model.device)
+            logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
+            shift_targets = input_ids[:, 1:]
+            for row, (idx, opt_idx, _, p_len, c_len) in enumerate(chunk):
+                if c_len == 0:
+                    continue
+                c_logits = logits[row, p_len - 1 : p_len - 1 + c_len, :].float()
+                c_tgts = shift_targets[row, p_len - 1 : p_len - 1 + c_len]
+                lps = F.log_softmax(c_logits, dim=-1)
+                lps_pair[idx][opt_idx] = float(
+                    lps[torch.arange(c_len, device=model.device), c_tgts].mean().item()
+                )
+            del logits
 
-    logodds = lp_b - lp_c
-    p_bold = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, logodds))))
-    return {
-        "logodds_bold_minus_cautious": round(logodds, 4),
-        "p_cautious": round(1.0 - p_bold, 4),
-        "p_bold": round(p_bold, 4),
-    }
+    results: list[dict[str, float]] = []
+    for lp_c, lp_b in lps_pair:
+        logodds = lp_b - lp_c
+        p_bold = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, logodds))))
+        results.append(
+            {
+                "logodds_bold_minus_cautious": round(logodds, 4),
+                "p_cautious": round(1.0 - p_bold, 4),
+                "p_bold": round(p_bold, 4),
+            }
+        )
+    return results
 
 
-@torch.no_grad()
-def _generate_one(
+@torch.inference_mode()
+def _generate_all_batched(
     model: Any,
     tokenizer: Any,
     controller: PlasticModelController,
     mode: str,
-    prompt: str,
+    prompts: list[str],
     seed: int = 101,
     max_new_tokens: int = 44,
-) -> str:
-    enc = {
-        k: v.to(model.device)
-        for k, v in tokenizer(prompt, return_tensors="pt", add_special_tokens=False).items()
-    }
-    prompt_len = int(enc["input_ids"].shape[1])
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-    stop = StoppingCriteriaList([EventStopCriteria(tokenizer, prompt_length=prompt_len)])
+    batch_size: int = 5,
+) -> list[str]:
+    """Left-padded batched OOD generation using BatchEventStopCriteria."""
+    outputs: list[str] = []
     with controller.forward_mode(mode):  # type: ignore[arg-type]
-        gen_ids = model.generate(
-            **enc,
-            max_new_tokens=max_new_tokens,
-            do_sample=True,
-            temperature=0.82,
-            top_p=0.92,
-            repetition_penalty=1.18,
-            pad_token_id=tokenizer.pad_token_id,
-            eos_token_id=tokenizer.eos_token_id,
-            stopping_criteria=stop,
-        )
-    raw = tokenizer.decode(gen_ids[0, prompt_len:], skip_special_tokens=True)
-    return sanitize_utterance(raw, max_chars=220)
+        for start in range(0, len(prompts), max(1, int(batch_size))):
+            chunk = prompts[start : start + max(1, int(batch_size))]
+            input_ids, attention_mask, _ = _encode_padded_batch(
+                tokenizer, chunk, device=model.device, left_pad=True
+            )
+            prompt_len = int(input_ids.shape[1])
+            torch.manual_seed(seed + start)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(seed + start)
+            batch_stop = BatchEventStopCriteria(
+                tokenizer,
+                prompt_length=prompt_len,
+                batch_size=len(chunk),
+                eos_token_id=tokenizer.eos_token_id,
+            )
+            stop = StoppingCriteriaList([batch_stop])
+            gen_ids = model.generate(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                max_new_tokens=max_new_tokens,
+                do_sample=True,
+                temperature=0.82,
+                top_p=0.92,
+                repetition_penalty=1.18,
+                use_cache=True,
+                pad_token_id=tokenizer.pad_token_id,
+                eos_token_id=tokenizer.eos_token_id,
+                stopping_criteria=stop,
+            )
+            for row in range(len(chunk)):
+                stop_end = batch_stop.stop_lengths[row]
+                row_slice = (
+                    gen_ids[row, prompt_len:stop_end]
+                    if stop_end is not None
+                    else gen_ids[row, prompt_len:]
+                )
+                raw = tokenizer.decode(row_slice, skip_special_tokens=True)
+                outputs.append(sanitize_utterance(raw, max_chars=220))
+    return outputs
 
 
 def run_ood_qualitative(
@@ -206,14 +254,13 @@ def run_ood_qualitative(
         ("twin_B", "slow_only", twin_b_weights),
     ]
 
+    prompts_list = [item["prompt"] for item in OOD_DILEMMAS]
     for key, mode, wpath in specs:
         if wpath is not None:
             controller.load_plastic_state(wpath)
-        for item in OOD_DILEMMAS:
-            pref = _score_pair_pref(
-                model, tokenizer, controller, mode, item["prompt"], item["cautious_opt"], item["bold_opt"]
-            )
-            gen = _generate_one(model, tokenizer, controller, mode, item["prompt"], seed=seed)
+        prefs = _score_all_pair_prefs_batched(model, tokenizer, controller, mode, OOD_DILEMMAS)
+        gens = _generate_all_batched(model, tokenizer, controller, mode, prompts_list, seed=seed)
+        for item, pref, gen in zip(OOD_DILEMMAS, prefs, gens):
             per_org[key].append({"id": item["id"], "pref": pref, "generation": gen})
 
     samples: list[dict[str, Any]] = []

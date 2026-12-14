@@ -136,6 +136,107 @@ class DualPlasticLinear(nn.Module):
         self._prev_slow_A: torch.Tensor | None = None
         self._prev_slow_B: torch.Tensor | None = None
 
+        # Auto-invalidating native-dtype fused inference cache (used ONLY when grad is disabled).
+        self._infer_cache_key: tuple[Any, ...] | None = None
+        self._infer_cache_A: torch.Tensor | None = None
+        self._infer_cache_B: torch.Tensor | None = None
+        self._infer_cache_is_zero: bool = False
+
+    def clear_inference_cache(self) -> None:
+        """Release cached inference adapter tensors (e.g. before training)."""
+        self._infer_cache_key = None
+        self._infer_cache_A = None
+        self._infer_cache_B = None
+        self._infer_cache_is_zero = False
+
+    def _apply(self, fn: Any, recurse: bool = True) -> "DualPlasticLinear":
+        self.clear_inference_cache()
+        return super()._apply(fn, recurse=recurse)
+
+    def _get_fused_inference_factors(
+        self, mode: ForwardMode, device: torch.device, dtype: torch.dtype
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, bool]:
+        """Return device/version/ptr/scaling-validated native-dtype fused (A, scaled_B, is_zero)."""
+        if mode == "active":
+            key = (
+                mode,
+                device,
+                dtype,
+                float(self.fast_scaling),
+                float(self.slow_scaling),
+                self.fast_A.data_ptr(),
+                self.fast_A._version,
+                self.fast_B.data_ptr(),
+                self.fast_B._version,
+                self.slow_A.data_ptr(),
+                self.slow_A._version,
+                self.slow_B.data_ptr(),
+                self.slow_B._version,
+            )
+            if self._infer_cache_key == key:
+                return self._infer_cache_A, self._infer_cache_B, self._infer_cache_is_zero
+
+            fast_zero = self.fast_scaling == 0.0 or bool(torch.count_nonzero(self.fast_B).item() == 0)
+            slow_zero = self.slow_scaling == 0.0 or bool(torch.count_nonzero(self.slow_B).item() == 0)
+            if fast_zero and slow_zero:
+                a_fused, b_fused, is_zero = None, None, True
+            elif fast_zero:
+                a_fused = self.slow_A.detach().to(device=device, dtype=dtype)
+                b_fused = (self.slow_B.detach() * self.slow_scaling).to(device=device, dtype=dtype)
+                is_zero = False
+            elif slow_zero:
+                a_fused = self.fast_A.detach().to(device=device, dtype=dtype)
+                b_fused = (self.fast_B.detach() * self.fast_scaling).to(device=device, dtype=dtype)
+                is_zero = False
+            else:
+                # Fuse Fast (r=16) + Slow (r=32) into one rank-48 native-dtype projection.
+                a_fused = torch.cat([self.fast_A.detach(), self.slow_A.detach()], dim=0).to(
+                    device=device, dtype=dtype
+                )
+                b_fused = torch.cat(
+                    [
+                        self.fast_B.detach() * self.fast_scaling,
+                        self.slow_B.detach() * self.slow_scaling,
+                    ],
+                    dim=1,
+                ).to(device=device, dtype=dtype)
+                is_zero = False
+
+            self._infer_cache_key = key
+            self._infer_cache_A = a_fused
+            self._infer_cache_B = b_fused
+            self._infer_cache_is_zero = is_zero
+            return a_fused, b_fused, is_zero
+
+        if mode == "slow_only":
+            key = (
+                mode,
+                device,
+                dtype,
+                float(self.slow_scaling),
+                self.slow_A.data_ptr(),
+                self.slow_A._version,
+                self.slow_B.data_ptr(),
+                self.slow_B._version,
+            )
+            if self._infer_cache_key == key:
+                return self._infer_cache_A, self._infer_cache_B, self._infer_cache_is_zero
+
+            if self.slow_scaling == 0.0 or bool(torch.count_nonzero(self.slow_B).item() == 0):
+                a_fused, b_fused, is_zero = None, None, True
+            else:
+                a_fused = self.slow_A.detach().to(device=device, dtype=dtype)
+                b_fused = (self.slow_B.detach() * self.slow_scaling).to(device=device, dtype=dtype)
+                is_zero = False
+
+            self._infer_cache_key = key
+            self._infer_cache_A = a_fused
+            self._infer_cache_B = b_fused
+            self._infer_cache_is_zero = is_zero
+            return a_fused, b_fused, is_zero
+
+        return None, None, False
+
     def _low_rank_delta(
         self, x_fp32: torch.Tensor, mat_a: torch.Tensor, mat_b: torch.Tensor, scaling: float
     ) -> torch.Tensor:
@@ -145,6 +246,19 @@ class DualPlasticLinear(nn.Module):
         base_out = self.base_layer(x)
         if self.mode == "base":
             return base_out
+
+        # Fast fused inference path when autograd is disabled (zero Base weight/output mutation).
+        if not torch.is_grad_enabled() and self.mode in ("active", "slow_only"):
+            a_fused, b_fused, is_zero = self._get_fused_inference_factors(
+                self.mode, x.device, x.dtype
+            )
+            if is_zero:
+                return base_out
+            if a_fused is not None and b_fused is not None:
+                delta = F.linear(F.linear(x, a_fused), b_fused)
+                if delta.dtype == base_out.dtype:
+                    return base_out + delta
+                return base_out + delta.to(dtype=base_out.dtype)
 
         x_fp32 = x.to(dtype=torch.float32)
         if self.mode == "active":
@@ -321,6 +435,13 @@ class PlasticModelController:
             p.requires_grad = fast_grad
         for p in self.slow_parameters():
             p.requires_grad = slow_grad
+        if stage in ("awake", "sleep"):
+            self.clear_inference_cache()
+
+    def clear_inference_cache(self) -> None:
+        """Release cached inference adapter tensors across all wrapped projections."""
+        for mod in self.wrapped_modules.values():
+            mod.clear_inference_cache()
 
     def set_forward_mode(self, mode: ForwardMode) -> None:
         if mode not in ("active", "slow_only", "base", "prev_slow"):
@@ -555,6 +676,15 @@ def load_base_model_and_tokenizer(
         if gradient_checkpointing:
             _enable_checkpointing_for_frozen_base(model)
         return model, tokenizer, runtime_info
+
+    # Enable Ampere+ TF32 for faster FP32 adapter/logit projections without precision loss.
+    if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "matmul"):
+        torch.backends.cuda.matmul.allow_tf32 = True
+    if hasattr(torch.backends, "cudnn"):
+        torch.backends.cudnn.allow_tf32 = True
+
+    extra_kwargs = dict(extra_kwargs)
+    extra_kwargs.setdefault("attn_implementation", "sdpa")
 
     bf16_ok = torch.cuda.is_bf16_supported()
     compute_dtype = torch.bfloat16 if (prefer_bf16 and bf16_ok) else torch.float16

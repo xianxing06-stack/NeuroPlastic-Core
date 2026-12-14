@@ -72,9 +72,9 @@ flowchart LR
 
 | 個体 | 英語 PPL (変化率) | 日本語 PPL (変化率) | 総合 PPL (変化率) |
 | :--- | :---: | :---: | :---: |
-| Frozen Base（基準） | `8.590` (`0.00%`) | `10.970` (`0.00%`) | **`9.470`** (`0.00%`) |
-| **Twin A**（Env A: 慎重・保全） | `8.629` (`+0.45%`) | `10.973` (`+0.03%`) | **`9.495`** (**`+0.27%`**) |
-| **Twin B**（Env B: 探索・開拓） | `8.660` (`+0.82%`) | `11.032` (`+0.57%`) | **`9.537`** (**`+0.71%`**) |
+| Frozen Base（基準） | `9.977` (`0.00%`) | `8.832` (`0.00%`) | **`9.470`** (`0.00%`) |
+| **Twin A**（Env A: 慎重・保全） | `10.023` (`+0.45%`) | `8.834` (`+0.03%`) | **`9.495`** (**`+0.27%`**) |
+| **Twin B**（Env B: 探索・開拓） | `10.059` (`+0.82%`) | `8.882` (`+0.57%`) | **`9.537`** (**`+0.71%`**) |
 
 性格が重みレベルで分岐した後も、一般英語・日本語マイクロプローブの Perplexity 劣化は **1% 未満** に抑えられています（※大規模外部データセット全体ではなく30パッセージの軽量確認指標です）。
 
@@ -156,6 +156,9 @@ PYTHONPATH=. .venv/bin/python -m experiments.ood_qualitative
 
 # Step E: 公開用グラフ（assets/*.png）の再生成（追跡済みの results/*.json から直接描画可能）
 PYTHONPATH=. .venv/bin/python -m experiments.plot_results
+
+# Step F: 推論速度ベンチマーク（BF16 / 4-bit / CPU）
+PYTHONPATH=. .venv/bin/python -m experiments.benchmark_inference
 ```
 
 ### 4. 人間対話 + フィードバック CLI（役割プロンプトなし）
@@ -185,6 +188,7 @@ $env:PYTHONPATH = "."
 | **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→`R ∈ [-1, +1]`。`[event ...]` は `-100` マスクで完全除外し自己発話トークンのみ更新。負報酬時はソフト上限付き NLL（`cap=6.0`）。`EventStopCriteria` で偽イベント捏造を停止。 |
 | **二段KL睡眠統合** | `core/sleep.py` | `\|R\| > 0.2` の高顕著度経験をリプレイバッファ（最大200件）へ蓄積。`slow_only` モードで $L_{\text{sleep}} = L_{\text{reward\_ce}} + 0.35\,\mathrm{KL}(P_{\text{cur}} \| P_{\text{prev\_slow}}) + 0.15\,\mathrm{KL}(P_{\text{cur}} \| P_{\text{base}})$ を勾配クリップ `1.0` で最適化。 |
 | **不可逆な死** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバック機能なし）。睡眠時はプローブ検査後に生存個体のみ重みを確定書き込み。 |
+| **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変・`active` モードで Base 単体の 90.5% 帯域効率）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価によりプローブフル評価 **7.26×**・選好対数オッズ **6.33×**・分布評価 **4.80×**・PPL 評価 **4.12×** 高速化（[results/inference_benchmark.json](results/inference_benchmark.json)）。 |
 
 ---
 

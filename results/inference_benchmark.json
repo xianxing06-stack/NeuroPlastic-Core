@@ -1,0 +1,30 @@
+{
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": false
+  },
+  "peak_vram_mb": 3876.4,
+  "base_weights_immutable": true,
+  "timings": {
+    "single_turn_gen_ms": 2203.71,
+    "single_turn_gen_tok_per_sec": 11.34,
+    "single_turn_total_tokens": 200,
+    "probe_dist_eval_ms": 682.69,
+    "probe_full_eval_ms": 7334.69,
+    "logodds_eval_ms": 883.8,
+    "perplexity_eval_ms": 649.91
+  },
+  "fidelity_snapshot": {
+    "entropy": 6.41096,
+    "kl_base_cur": 0.39451,
+    "val_loss": 4.38454,
+    "mean_logodds": -0.04267,
+    "ppl_en": 9.9963,
+    "ppl_ja": 8.815,
+    "sample_0": "The event you've described seems to be a game or simulation scenario where an en"
+  }
+}

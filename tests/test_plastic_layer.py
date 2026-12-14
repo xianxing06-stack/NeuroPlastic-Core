@@ -261,3 +261,37 @@ def test_irreversible_save_overwrite_and_reload(tmp_path: Path) -> None:
     with torch.no_grad(), ctrl.forward_mode("active"):
         reloaded_out = model(x)
     assert torch.allclose(expected_out, reloaded_out, atol=1e-6)
+
+
+def test_fused_inference_cache_equivalence_and_auto_invalidation() -> None:
+    model, ctrl = _make_controller(seed=7)
+    x = torch.randint(0, 64, (2, 6))
+
+    # Populate both Fast and Slow with non-zero weights.
+    with torch.no_grad():
+        for mod in ctrl.wrapped_modules.values():
+            mod.fast_B.normal_(0.0, 0.05)
+            mod.slow_B.normal_(0.0, 0.05)
+
+    # Compare autograd-enabled FP32 reference path vs inference_mode fused cache path.
+    with ctrl.forward_mode("active"):
+        ref_active = model(x).detach()
+    with torch.inference_mode(), ctrl.forward_mode("active"):
+        fast_active = model(x)
+    assert torch.allclose(ref_active, fast_active, atol=1e-5)
+
+    with ctrl.forward_mode("slow_only"):
+        ref_slow = model(x).detach()
+    with torch.inference_mode(), ctrl.forward_mode("slow_only"):
+        fast_slow = model(x)
+    assert torch.allclose(ref_slow, fast_slow, atol=1e-5)
+
+    # Mutate fast_B via decay_fast and verify version-based auto-invalidation updates output immediately.
+    ctrl.decay_fast(0.5)
+    with ctrl.forward_mode("active"):
+        ref_after_decay = model(x).detach()
+    with torch.inference_mode(), ctrl.forward_mode("active"):
+        fast_after_decay = model(x)
+    assert torch.allclose(ref_after_decay, fast_after_decay, atol=1e-5)
+    assert not torch.allclose(fast_active, fast_after_decay, atol=1e-5)
+

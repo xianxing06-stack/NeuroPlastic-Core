@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import random
 import re
+import weakref
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -104,8 +105,77 @@ def sanitize_utterance(raw_text: str, max_chars: int = 240) -> str:
     return result[:max_chars].strip()
 
 
+_TRIGGER_TOKEN_CACHE: "weakref.WeakKeyDictionary[Any, frozenset[int] | None]" = (
+    weakref.WeakKeyDictionary()
+)
+_TRIGGER_MARKERS: tuple[str, ...] = (
+    "[",
+    "\n",
+    "\r",
+    "=",
+    "Ċ",
+    "č",
+    "<0x0a>",
+    "<0x0d>",
+    "<0x5b>",
+    "<0x3d>",
+)
+
+
+def _get_stop_trigger_token_ids(tokenizer: Any) -> frozenset[int] | None:
+    """Cache vocab token IDs containing stop-trigger characters (BPE & SentencePiece byte tokens)."""
+    try:
+        if tokenizer in _TRIGGER_TOKEN_CACHE:
+            return _TRIGGER_TOKEN_CACHE[tokenizer]
+    except TypeError:
+        pass
+
+    get_vocab = getattr(tokenizer, "get_vocab", None)
+    if not callable(get_vocab):
+        return None
+
+    try:
+        vocab = get_vocab()
+    except Exception:
+        return None
+
+    triggers: set[int] = set()
+    for tok_str, tok_id in vocab.items():
+        low = tok_str.lower()
+        if any(marker in low for marker in _TRIGGER_MARKERS):
+            triggers.add(int(tok_id))
+    result = frozenset(triggers) if triggers else None
+    try:
+        _TRIGGER_TOKEN_CACHE[tokenizer] = result
+    except TypeError:
+        pass
+    return result
+
+
+def _text_triggers_stop(text: str, min_chars_before_newline: int) -> bool:
+    low = text.lower()
+    if (
+        "[event" in low
+        or "\n[" in text
+        or "\n\n" in text
+        or "energy=" in low
+        or "nearby=" in low
+        or "threat=" in low
+        or "food=" in low
+    ):
+        return True
+    clean_len = len(text.replace("\ufffd", "").strip())
+    if "\n" in text and clean_len >= min_chars_before_newline:
+        return True
+    return False
+
+
 class EventStopCriteria(StoppingCriteria):
-    """Halts HuggingFace generation immediately if the model tries to forge `[event` lines."""
+    """Halts HuggingFace generation immediately if the model tries to forge `[event` lines.
+
+    Fast-paths non-trigger tokens via precomputed trigger token IDs to avoid redundant
+    full-sequence `tokenizer.decode()` calls on every single decode step.
+    """
 
     def __init__(
         self,
@@ -117,27 +187,79 @@ class EventStopCriteria(StoppingCriteria):
         self.tokenizer = tokenizer
         self.prompt_length = int(prompt_length)
         self.min_chars_before_newline = int(min_chars_before_newline)
+        self._trigger_ids = _get_stop_trigger_token_ids(tokenizer)
+        self._seen_trigger = False
 
     def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor, **kwargs: Any) -> bool:
         if input_ids.shape[1] <= self.prompt_length:
             return False
+
+        if self._trigger_ids is not None:
+            last_tok = int(input_ids[0, -1].item())
+            if last_tok in self._trigger_ids:
+                self._seen_trigger = True
+            elif not self._seen_trigger:
+                return False
+
         gen_ids = input_ids[0, self.prompt_length :]
         text = self.tokenizer.decode(gen_ids, skip_special_tokens=True)
-        low = text.lower()
-        if (
-            "[event" in low
-            or "\n[" in text
-            or "\n\n" in text
-            or "energy=" in low
-            or "nearby=" in low
-            or "threat=" in low
-            or "food=" in low
-        ):
-            return True
-        clean_len = len(text.replace("\ufffd", "").strip())
-        if "\n" in text and clean_len >= self.min_chars_before_newline:
-            return True
-        return False
+        return _text_triggers_stop(text, self.min_chars_before_newline)
+
+
+class BatchEventStopCriteria(StoppingCriteria):
+    """Batch-aware stopping criteria tracking per-row exact stop lengths."""
+
+    def __init__(
+        self,
+        tokenizer: Any,
+        prompt_length: int,
+        batch_size: int,
+        eos_token_id: int | list[int] | tuple[int, ...] | None = None,
+        min_chars_before_newline: int = 12,
+    ) -> None:
+        super().__init__()
+        self.tokenizer = tokenizer
+        self.prompt_length = int(prompt_length)
+        self.min_chars_before_newline = int(min_chars_before_newline)
+        if eos_token_id is None:
+            self.eos_token_ids: set[int] = set()
+        elif isinstance(eos_token_id, (list, tuple, set)):
+            self.eos_token_ids = {int(x) for x in eos_token_id}
+        else:
+            self.eos_token_ids = {int(eos_token_id)}
+        self._trigger_ids = _get_stop_trigger_token_ids(tokenizer)
+        self.finished: list[bool] = [False] * int(batch_size)
+        self.stop_lengths: list[int | None] = [None] * int(batch_size)
+        self._seen_trigger: list[bool] = [False] * int(batch_size)
+
+    def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor, **kwargs: Any) -> bool:
+        cur_len = int(input_ids.shape[1])
+        if cur_len <= self.prompt_length:
+            return False
+
+        last_tokens = input_ids[:, -1].tolist()
+        all_done = True
+        for b, tok_id in enumerate(last_tokens):
+            if self.finished[b]:
+                continue
+            if int(tok_id) in self.eos_token_ids:
+                self.finished[b] = True
+                self.stop_lengths[b] = cur_len
+                continue
+            if self._trigger_ids is not None:
+                if int(tok_id) in self._trigger_ids:
+                    self._seen_trigger[b] = True
+                elif not self._seen_trigger[b]:
+                    all_done = False
+                    continue
+            gen_ids = input_ids[b, self.prompt_length :]
+            text = self.tokenizer.decode(gen_ids, skip_special_tokens=True)
+            if _text_triggers_stop(text, self.min_chars_before_newline):
+                self.finished[b] = True
+                self.stop_lengths[b] = cur_len
+            else:
+                all_done = False
+        return all_done
 
 
 def build_masked_utterance_tensors(

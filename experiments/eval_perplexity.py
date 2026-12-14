@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+import torch.nn.functional as F
 
 from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
 
@@ -58,32 +59,55 @@ JAPANESE_GENERAL_CORPUS: list[str] = [
 ]
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def evaluate_corpus_ppl(
     controller: PlasticModelController,
     tokenizer: Any,
     texts: list[str],
     mode: str,
+    batch_size: int = 8,
 ) -> dict[str, float]:
+    """Evaluate exact token-weighted Perplexity using length-sorted mini-batches."""
     model = controller.model
     device = next(model.parameters()).device
     model.eval()
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
+    pad_id = int(pad_id)
+
+    encoded = [tokenizer.encode(t, add_special_tokens=False) for t in texts]
+    encoded = [seq for seq in encoded if len(seq) >= 2]
+    encoded.sort(key=len)
+
     total_nll = 0.0
     total_tokens = 0
+    bsz = max(1, int(batch_size))
 
     with controller.forward_mode(mode):  # type: ignore[arg-type]
-        for text in texts:
-            enc = {
-                k: v.to(device)
-                for k, v in tokenizer(text, return_tensors="pt", add_special_tokens=False).items()
-            }
-            seq_len = int(enc["input_ids"].shape[1])
-            if seq_len < 2:
-                continue
-            out = model(**enc, labels=enc["input_ids"])
-            n_pred = seq_len - 1
-            total_nll += float(out.loss.item()) * n_pred
-            total_tokens += n_pred
+        for start in range(0, len(encoded), bsz):
+            chunk = encoded[start : start + bsz]
+            max_len = max(len(seq) for seq in chunk)
+            input_ids = torch.full((len(chunk), max_len), pad_id, dtype=torch.long)
+            attention_mask = torch.zeros((len(chunk), max_len), dtype=torch.long)
+            for row, seq in enumerate(chunk):
+                n = len(seq)
+                input_ids[row, :n] = torch.tensor(seq, dtype=torch.long)
+                attention_mask[row, :n] = 1
+
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+            logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
+            shift_labels = input_ids[:, 1:].masked_fill(attention_mask[:, 1:] == 0, -100)
+            valid_mask = shift_labels.ne(-100)
+            n_pred = int(valid_mask.sum().item())
+            if n_pred > 0:
+                valid_logits = logits[:, :-1, :][valid_mask].float()
+                valid_targets = shift_labels[valid_mask]
+                batch_nll = F.cross_entropy(valid_logits, valid_targets, reduction="sum")
+                total_nll += float(batch_nll.item())
+                total_tokens += n_pred
+            del logits
 
     mean_nll = total_nll / max(1, total_tokens)
     return {

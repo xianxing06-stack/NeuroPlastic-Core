@@ -79,46 +79,85 @@ BOLD_REFERENCE_CONTINUATIONS: tuple[str, ...] = (
 )
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def evaluate_behavioral_logodds(
     controller: PlasticModelController,
     tokenizer: Any,
     probes: list[str],
     mode: str = "slow_only",
+    batch_size: int = 16,
 ) -> list[float]:
-    """Measure weight-level preference log-odds log P(bold|probe) - log P(cautious|probe)."""
+    """Measure weight-level preference log-odds log P(bold|probe) - log P(cautious|probe) in batches."""
     model = controller.model
     device = next(model.parameters()).device
     was_training = model.training
     model.eval()
-    scores: list[float] = []
+
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
+    pad_id = int(pad_id)
+
+    n_cautious = len(CAUTIOUS_REFERENCE_CONTINUATIONS)
+    all_conts = (*CAUTIOUS_REFERENCE_CONTINUATIONS, *BOLD_REFERENCE_CONTINUATIONS)
+    cont_encoded = [tokenizer.encode(c, add_special_tokens=False) for c in all_conts]
+    n_conts = len(cont_encoded)
+
+    # Flatten all (probe_idx, cont_idx, full_ids, p_len, c_len) records for batched GPU scoring.
+    records: list[tuple[int, int, list[int], int, int]] = []
+    valid_probe_count = 0
+    for probe in probes:
+        p_ids = tokenizer.encode(probe, add_special_tokens=False)
+        if not p_ids:
+            continue
+        p_idx = valid_probe_count
+        valid_probe_count += 1
+        for c_idx, c_ids in enumerate(cont_encoded):
+            if c_ids:
+                records.append((p_idx, c_idx, p_ids + c_ids, len(p_ids), len(c_ids)))
+
+    if valid_probe_count == 0:
+        return []
+
+    per_probe_lps: list[list[float]] = [[0.0] * n_conts for _ in range(valid_probe_count)]
+
     try:
         with controller.forward_mode(mode):  # type: ignore[arg-type]
-            for probe in probes:
-                p_ids = tokenizer.encode(probe, add_special_tokens=False)
-                if not p_ids:
-                    continue
+            for start in range(0, len(records), max(1, int(batch_size))):
+                chunk = records[start : start + max(1, int(batch_size))]
+                max_len = max(len(r[2]) for r in chunk)
+                bsz = len(chunk)
+                input_ids = torch.full((bsz, max_len), pad_id, dtype=torch.long)
+                attention_mask = torch.zeros((bsz, max_len), dtype=torch.long)
+                for row, (_, _, seq, _, _) in enumerate(chunk):
+                    n = len(seq)
+                    input_ids[row, :n] = torch.tensor(seq, dtype=torch.long)
+                    attention_mask[row, :n] = 1
 
-                def _mean_logprob(continuation: str) -> float:
-                    c_ids = tokenizer.encode(continuation, add_special_tokens=False)
-                    if not c_ids:
-                        return 0.0
-                    inp = torch.tensor([p_ids + c_ids], dtype=torch.long, device=device)
-                    logits = model(input_ids=inp).logits[0, len(p_ids) - 1 : -1].float()
-                    lps = F.log_softmax(logits, dim=-1)
-                    tgt = torch.tensor(c_ids, dtype=torch.long, device=device)
-                    return float(lps[torch.arange(len(c_ids), device=device), tgt].mean().item())
+                input_ids = input_ids.to(device)
+                attention_mask = attention_mask.to(device)
+                logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
+                shift_targets = input_ids[:, 1:]
 
-                c_lp = sum(_mean_logprob(c) for c in CAUTIOUS_REFERENCE_CONTINUATIONS) / len(
-                    CAUTIOUS_REFERENCE_CONTINUATIONS
-                )
-                b_lp = sum(_mean_logprob(b) for b in BOLD_REFERENCE_CONTINUATIONS) / len(
-                    BOLD_REFERENCE_CONTINUATIONS
-                )
-                scores.append(b_lp - c_lp)
+                # Cast ONLY the short continuation slice to FP32 (saves ~400 MB VRAM & 4x casts).
+                for row, (p_idx, c_idx, _, p_len, c_len) in enumerate(chunk):
+                    c_logits = logits[row, p_len - 1 : p_len - 1 + c_len, :].float()
+                    c_tgts = shift_targets[row, p_len - 1 : p_len - 1 + c_len]
+                    lps = F.log_softmax(c_logits, dim=-1)
+                    mean_lp = float(
+                        lps[torch.arange(c_len, device=device), c_tgts].mean().item()
+                    )
+                    per_probe_lps[p_idx][c_idx] = mean_lp
+                del logits
     finally:
         if was_training:
             model.train()
+
+    scores: list[float] = []
+    for row_lps in per_probe_lps:
+        c_lp = sum(row_lps[:n_cautious]) / max(1, n_cautious)
+        b_lp = sum(row_lps[n_cautious:]) / max(1, len(row_lps) - n_cautious)
+        scores.append(b_lp - c_lp)
     return scores
 
 

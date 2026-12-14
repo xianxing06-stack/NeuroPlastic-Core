@@ -249,7 +249,7 @@ class NeuroPlasticOrganism:
         parts.append(f"{current_event.strip()}\n")
         return "\n".join(parts)
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def _generate_utterance(self, context_text: str) -> tuple[str, bool]:
         model = self.controller.model
         device = next(model.parameters()).device
@@ -285,6 +285,7 @@ class NeuroPlasticOrganism:
                     temperature=max(1e-5, self.config.temperature),
                     top_p=self.config.top_p,
                     repetition_penalty=self.config.repetition_penalty,
+                    use_cache=True,
                     pad_token_id=self.tokenizer.pad_token_id,
                     eos_token_id=self.tokenizer.eos_token_id,
                     stopping_criteria=stop_criteria,

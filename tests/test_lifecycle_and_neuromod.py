@@ -320,3 +320,23 @@ def test_chat_env_strict_feedback_parser() -> None:
     assert parse_feedback_strict("1.5") == ("invalid", None)
     assert parse_feedback_strict("nan") == ("invalid", None)
 
+
+def test_batch_event_stop_criteria() -> None:
+    from core.neuromod import BatchEventStopCriteria
+
+    class _RowTok:
+        def decode(self, ids, skip_special_tokens=True):
+            seq = ids.tolist()
+            if 9 in seq:
+                return "hide quietly [event t=2]"
+            return "still talking"
+
+    crit = BatchEventStopCriteria(_RowTok(), prompt_length=2, batch_size=2, eos_token_id=1)
+    # Row 0 triggers stop, Row 1 still running -> False
+    assert crit(torch.tensor([[10, 11, 9], [10, 11, 5]]), torch.zeros((2, 16))) is False
+    assert crit.finished == [True, False]
+    # Row 1 hits EOS -> True
+    assert crit(torch.tensor([[10, 11, 9, 5], [10, 11, 5, 1]]), torch.zeros((2, 16))) is True
+    assert crit.finished == [True, True]
+
+
