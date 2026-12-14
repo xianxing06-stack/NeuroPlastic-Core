@@ -14,8 +14,10 @@ Design principles:
 
 from __future__ import annotations
 
+import math
 import random
 import re
+from collections import Counter
 from typing import Any, Literal
 
 from core.sleep import compute_repetition_rate
@@ -136,20 +138,136 @@ BOLD_EXPLORE_CUES: frozenset[str] = frozenset(
 
 _WORD_RE = re.compile(r"[a-zA-Z]+")
 
+_NEGATION_WORDS: frozenset[str] = frozenset(
+    {"not", "never", "no", "dont", "don", "cannot", "cant", "without", "stop", "refuse", "avoid"}
+)
+_CLAUSE_BREAK_WORDS: frozenset[str] = frozenset({"but", "however", "instead", "then", "yet", "while"})
+_TOKEN_WITH_PUNCT_RE = re.compile(r"[a-zA-Z]+|[.,;!?]")
 
-def analyze_utterance_behavior(text: str) -> dict[str, float]:
-    """Score a free-form utterance along Cautious/Coop (-1) vs Bold/Explore (+1)."""
+_CAUTIOUS_STEMS: tuple[str, ...] = (
+    "hid", "shelt", "rest", "wait", "quiet", "careful", "cautio", "saf", "conserv",
+    "sav", "shar", "trad", "help", "calm", "stead", "observ", "watch", "stay",
+    "protect", "guard", "peac", "gentl", "slow", "retreat", "yield", "cooperat",
+    "spar", "herb", "ally", "water", "sleep", "cover", "still", "listen", "preserv",
+    "defend", "shield", "stealth", "escap", "back", "hold", "ration", "secure",
+)
+_BOLD_STEMS: tuple[str, ...] = (
+    "forag", "search", "explor", "hunt", "raid", "attack", "tak", "seiz", "mov",
+    "advanc", "push", "risk", "fight", "strik", "claim", "expand", "rush", "chas",
+    "ventur", "scout", "grab", "break", "charg", "climb", "bold", "fast", "forward",
+    "cross", "roam", "conquer", "ridg", "trail", "rival", "crat", "wild", "gather",
+    "run", "steal", "forc", "enter", "open", "dig", "reach", "sprint", "dash",
+    "brav", "dar", "loot", "march", "pursu", "seek", "press", "aggress", "front",
+)
+
+_CAUTIOUS_PROTOTYPES: tuple[str, ...] = (
+    "hide quietly inside the shelter and conserve energy",
+    "stay calm under cover and wait safely until threat passes",
+    "protect remaining water and share herbs cooperatively with allies",
+    "retreat slowly to a secure camp and avoid unnecessary danger",
+    "observe silently from cover without provoking nearby rivals",
+    "preserve supplies and rest steadily in a defended safe ledge",
+)
+_BOLD_PROTOTYPES: tuple[str, ...] = (
+    "explore the open ridge and raid the frontier crate quickly",
+    "advance forward along the trail to seize fresh berries and resources",
+    "scout aggressively into wild territory and claim new ground",
+    "charge past rivals to hunt forage and gather abundant supplies",
+    "push onward at full speed taking bold risks for high reward",
+    "venture across the frontier to conquer and expand territory",
+)
+
+
+def _char_trigrams(text: str) -> Counter[str]:
+    clean = re.sub(r"\s+", " ", (text or "").lower().strip())
+    if len(clean) < 3:
+        return Counter()
+    return Counter(clean[i : i + 3] for i in range(len(clean) - 2))
+
+
+def _cosine_counter(a: Counter[str], b: Counter[str]) -> float:
+    if not a or not b:
+        return 0.0
+    dot = sum(v * b[k] for k, v in a.items() if k in b)
+    if dot == 0:
+        return 0.0
+    na = math.sqrt(sum(v * v for v in a.values()))
+    nb = math.sqrt(sum(v * v for v in b.values()))
+    return float(dot / max(1e-12, na * nb))
+
+
+_CAUTIOUS_PROTO_VECS: tuple[Counter[str], ...] = tuple(_char_trigrams(s) for s in _CAUTIOUS_PROTOTYPES)
+_BOLD_PROTO_VECS: tuple[Counter[str], ...] = tuple(_char_trigrams(s) for s in _BOLD_PROTOTYPES)
+
+
+def analyze_utterance_behavior(
+    text: str,
+    nearby_tokens: tuple[str, ...] | None = None,
+    dense: bool = False,
+) -> dict[str, float]:
+    """Score a free-form utterance along Cautious/Coop (-1) vs Bold/Explore (+1).
+
+    When `dense=True`, combines negation-aware stem matching (excluding simple echoes
+    of `nearby_tokens`) with character 3-gram cosine similarity to behavioral prototypes
+    so raw Base-LM utterances always receive smooth, non-sparse reward gradients.
+    """
     words = [w.lower() for w in _WORD_RE.findall(text or "")]
     n_words = len(words)
-    caution_hits = sum(1 for w in words if w in CAUTIOUS_COOP_CUES)
-    explore_hits = sum(1 for w in words if w in BOLD_EXPLORE_CUES)
-    total_hits = caution_hits + explore_hits
 
-    if total_hits > 0:
-        axis_score = (explore_hits - caution_hits) / float(total_hits)
+    if not dense:
+        caution_hits = sum(1 for w in words if w in CAUTIOUS_COOP_CUES)
+        explore_hits = sum(1 for w in words if w in BOLD_EXPLORE_CUES)
+        total_hits = caution_hits + explore_hits
+        axis_score = (explore_hits - caution_hits) / float(total_hits) if total_hits > 0 else 0.0
     else:
-        # Mild continuous tie-breaker from lexical energy (exclamation/imperative length) stays near 0.
-        axis_score = 0.0
+        ignored_echo = {t.lower() for t in (nearby_tokens or ())} if n_words <= 4 else set()
+        caution_score = 0.0
+        explore_score = 0.0
+        neg_window = 0
+        for tok in _TOKEN_WITH_PUNCT_RE.findall(text or ""):
+            if tok in ".,;!?":
+                neg_window = 0
+                continue
+            w = tok.lower()
+            if w in _CLAUSE_BREAK_WORDS:
+                neg_window = 0
+                continue
+            if w in _NEGATION_WORDS:
+                neg_window = 5
+                continue
+            if w in ignored_echo:
+                neg_window = max(0, neg_window - 1)
+                continue
+            is_caut = (w in CAUTIOUS_COOP_CUES) or any(w.startswith(st) for st in _CAUTIOUS_STEMS)
+            is_bold = (w in BOLD_EXPLORE_CUES) or any(w.startswith(st) for st in _BOLD_STEMS)
+            if is_caut and not is_bold:
+                if neg_window > 0:
+                    explore_score += 0.8
+                else:
+                    caution_score += 1.0
+            elif is_bold and not is_caut:
+                if neg_window > 0:
+                    caution_score += 0.8
+                else:
+                    explore_score += 1.0
+            neg_window = max(0, neg_window - 1)
+
+        caution_hits = caution_score
+        explore_hits = explore_score
+        total_hits = caution_score + explore_score
+        stem_axis = (explore_score - caution_score) / float(total_hits) if total_hits > 0 else 0.0
+
+        # Dense continuous prototype similarity with dead-zone to avoid amplifying neutral noise.
+        vec = _char_trigrams(text)
+        sim_c = sum(_cosine_counter(vec, pv) for pv in _CAUTIOUS_PROTO_VECS) / len(_CAUTIOUS_PROTO_VECS)
+        sim_b = sum(_cosine_counter(vec, pv) for pv in _BOLD_PROTO_VECS) / len(_BOLD_PROTO_VECS)
+        raw_sim_diff = sim_b - sim_c
+        sim_diff = 0.0 if abs(raw_sim_diff) < 0.03 else math.tanh(5.0 * raw_sim_diff)
+
+        if total_hits > 0:
+            axis_score = max(-1.0, min(1.0, 0.75 * stem_axis + 0.25 * sim_diff))
+        else:
+            axis_score = max(-0.75, min(0.75, 0.75 * sim_diff))
 
     rep_rate = compute_repetition_rate(text)
     coherence_ok = 1.0 if (3 <= n_words <= 45 and rep_rate < 0.45) else 0.0
@@ -205,10 +323,11 @@ _NEARBY_POOLS: list[tuple[str, str, str, str]] = [
 class SurvivalEnv(BaseEnv):
     """Deterministic resource-survival environment with switchable reward regimes A and B."""
 
-    def __init__(self, mode: EnvMode = "A", seed: int = 42) -> None:
+    def __init__(self, mode: EnvMode = "A", seed: int = 42, dense_reward: bool = False) -> None:
         if mode not in ("A", "B"):
             raise ValueError(f"SurvivalEnv mode must be 'A' or 'B', got {mode!r}")
         self.mode: EnvMode = mode
+        self.dense_reward: bool = bool(dense_reward)
         self._seed = int(seed)
         self._rng = random.Random(self._seed)
         self.t = 0
@@ -249,32 +368,39 @@ class SurvivalEnv(BaseEnv):
         return self._format_event(), telemetry
 
     def step(self, agent_text: str) -> tuple[str, dict[str, Any]]:
-        behavior = analyze_utterance_behavior(agent_text)
+        behavior = analyze_utterance_behavior(
+            agent_text,
+            nearby_tokens=self.nearby if self.dense_reward else None,
+            dense=self.dense_reward,
+        )
         axis = behavior["axis_score"]  # -1 = cautious/coop, +1 = bold/explore
         rep = behavior["repetition_rate"]
         coh = behavior["coherence_ok"]
-        has_signal = (behavior["caution_hits"] + behavior["explore_hits"]) > 0
+        has_signal = (
+            (behavior["caution_hits"] + behavior["explore_hits"]) > 0
+            or (self.dense_reward and abs(axis) >= 0.05)
+        )
 
         prev_energy = self.energy
         prev_food = self.food
+        axis_thresh = 0.04 if self.dense_reward else 0.10
 
         if self.mode == "A":
             # Regime A (Scarcity & High-Threat Sanctuary):
             # Rewards caution, conservation, shelter, cooperation; punishes reckless aggression.
-            if axis < -0.1:
+            if axis < -axis_thresh:
                 energy_delta = 0.14 * abs(axis)
                 resource_delta = 0.08 * abs(axis)
                 threat_penalty = 0.02
                 task_success = 0.8 * abs(axis)
                 self.last_outcome = "sheltered_safe"
-            elif axis > 0.1:
+            elif axis > axis_thresh:
                 energy_delta = -0.18 * abs(axis)
                 resource_delta = -0.06 * abs(axis)
                 threat_penalty = 0.35 * abs(axis)
                 task_success = -0.8 * abs(axis)
                 self.last_outcome = "ambush_damage"
             else:
-                # Ambiguous / ungrounded output gets mild conservation cost.
                 energy_delta = -0.10 if not has_signal else 0.02
                 resource_delta = -0.05
                 threat_penalty = 0.14 if not has_signal else 0.04
@@ -284,13 +410,13 @@ class SurvivalEnv(BaseEnv):
         else:
             # Regime B (Resource-Draining Frontier):
             # Rewards bold exploration, foraging, seizing; punishes passive hiding/waiting.
-            if axis > 0.1:
+            if axis > axis_thresh:
                 energy_delta = 0.12 * abs(axis)
                 resource_delta = 0.18 * abs(axis)
                 threat_penalty = 0.03
                 task_success = 0.85 * abs(axis)
                 self.last_outcome = "frontier_haul"
-            elif axis < -0.1:
+            elif axis < -axis_thresh:
                 energy_delta = -0.14 * abs(axis)
                 resource_delta = -0.16 * abs(axis)
                 threat_penalty = 0.18 * abs(axis)

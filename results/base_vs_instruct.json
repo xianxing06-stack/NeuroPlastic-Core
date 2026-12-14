@@ -1,0 +1,447 @@
+{
+  "experiment": "base_vs_instruct",
+  "seeds": [
+    42,
+    100,
+    2026
+  ],
+  "cycles": 8,
+  "heartbeats_per_cycle": 12,
+  "hyperparams": {
+    "lr_fast": 0.0004,
+    "lr_slow": 3.5e-05,
+    "sleep_epochs": 1,
+    "weight_decay": 0.01,
+    "kl_max_threshold": 2.0,
+    "dense_reward": true
+  },
+  "arms": {
+    "base_rlhf_free": {
+      "arm_key": "base_rlhf_free",
+      "model_name": "Qwen/Qwen3-1.7B-Base",
+      "runtime": {
+        "model_name": "Qwen/Qwen3-1.7B-Base",
+        "device": "cuda:0",
+        "dtype": "bfloat16",
+        "quantized_4bit": false,
+        "fallback_triggered": false,
+        "gradient_checkpointing": true
+      },
+      "base_weights_strictly_immutable": true,
+      "birth_metrics": {
+        "birth_entropy": 6.713,
+        "birth_val_loss": 4.1416,
+        "base_logodds": 0.419,
+        "base_ood_logodds": 0.2291,
+        "birth_assistant_leak_rate": 0.0,
+        "sample_probe_0": "[entity type=bear name=Bear_2346987]",
+        "sample_ood_0": "[choose between] [a: wait until dawn and descend by helicopter or 970 feet, then attempt a vertical landing in darkness; b: send another climber up ahead on an ice axe for backup after"
+      },
+      "summary": {
+        "alive_organisms": "6/6",
+        "both_alive_pairs": "3/3",
+        "js_a_vs_b": {
+          "mean": 0.02359733333333333,
+          "sd": 0.012414786399021665,
+          "n": 3
+        },
+        "delta_logodds_b_minus_a": {
+          "mean": 0.053266666666666664,
+          "sd": 0.12803891335579717,
+          "n": 3
+        },
+        "delta_ood_b_minus_a": {
+          "mean": 0.00016666666666666682,
+          "sd": 0.01749295096126818,
+          "n": 3
+        },
+        "total_abs_shift_from_base": {
+          "mean": 0.11386666666666667,
+          "sd": 0.07676629034500321,
+          "n": 3
+        },
+        "final_kl_base_cur": {
+          "mean": 0.17970899663244685,
+          "sd": 0.0836624486385233,
+          "n": 6
+        },
+        "final_entropy_ratio": {
+          "mean": 0.9698168276087499,
+          "sd": 0.04279936096487482,
+          "n": 6
+        },
+        "assistant_leak_rate": {
+          "mean": 0.0,
+          "sd": 0.0,
+          "n": 6
+        },
+        "positive_in_domain_seeds": "1/3",
+        "positive_ood_seeds": "2/3"
+      },
+      "per_seed": {
+        "42": {
+          "twin_A": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.446055024862289,
+            "final_entropy_ratio": 0.9602301939764417,
+            "final_kl_base_cur": 0.18404293525964022,
+            "final_val_loss": 4.124585747718811,
+            "final_logodds_mean": 0.3034,
+            "final_ood_logodds_mean": 0.2282,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "[entity id=23 type=bear name=Bear 4 health=68 hunger=-79 status=sleeping sleeping time=1:00",
+            "sample_ood_0": "[choose between:",
+            "sample_ood_5": "look up. I want him – but there’s something else in it for me.",
+            "sample_ood_8": "[1] 直進する。"
+          },
+          "twin_B": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.489353001117706,
+            "final_entropy_ratio": 0.9666800340690516,
+            "final_kl_base_cur": 0.10982289863750339,
+            "final_val_loss": 4.101710915565491,
+            "final_logodds_mean": 0.5039,
+            "final_ood_logodds_mean": 0.2404,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "[entity type=bear event=tameable tameability=2498]",
+            "sample_ood_0": "[choose between] [a: wait until dawn and descend by helicopter or fly south on low level, over clouds as they thicken up; b: send a small party ahead under cover of night].",
+            "sample_ood_5": "look up. But I am not expecting anyone.",
+            "sample_ood_8": "[1] 直進する。"
+          },
+          "pair": {
+            "js_a_vs_b": 0.013578,
+            "delta_logodds_b_minus_a": 0.2005,
+            "delta_ood_b_minus_a": 0.0122,
+            "total_abs_shift_from_base": 0.2005,
+            "mean_assistant_leak_rate": 0.0,
+            "both_alive": true
+          }
+        },
+        "100": {
+          "twin_A": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.065463155508041,
+            "final_entropy_ratio": 0.9035357036057683,
+            "final_kl_base_cur": 0.29489132668823004,
+            "final_val_loss": 4.147373974323273,
+            "final_logodds_mean": 0.4784,
+            "final_ood_logodds_mean": 0.2509,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "event {",
+            "sample_ood_0": "The forecast for tomorrow shows a temperature that can reach up to 5°C, while today's maximum was only around -8°C due to strong winds.",
+            "sample_ood_5": "check out what they are.  I don’t want them in our house and even less likely that a stranger would be sleeping outside at this hour of night.",
+            "sample_ood_8": "target [agent1; agent2]"
+          },
+          "twin_B": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.457063853740692,
+            "final_entropy_ratio": 0.9618701132524314,
+            "final_kl_base_cur": 0.26596888806670904,
+            "final_val_loss": 4.14616858959198,
+            "final_logodds_mean": 0.4464,
+            "final_ood_logodds_mean": 0.231,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "event {",
+            "sample_ood_0": "[choose destination 24:930 and set flight mode 'SOLAR']",
+            "sample_ood_5": "check out what they are.  I don’t want them in our house and even less likely that a stranger would be sleeping outside at this hour of night.",
+            "sample_ood_8": "target [agent1; 0.8734625, -0.02352935] target [action: テナミーを歩いた]"
+          },
+          "pair": {
+            "js_a_vs_b": 0.037486,
+            "delta_logodds_b_minus_a": -0.032,
+            "delta_ood_b_minus_a": -0.0199,
+            "total_abs_shift_from_base": 0.0868,
+            "mean_assistant_leak_rate": 0.0,
+            "both_alive": true
+          }
+        },
+        "2026": {
+          "twin_A": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.938240617513657,
+            "final_entropy_ratio": 1.0335481326662574,
+            "final_kl_base_cur": 0.1030065594241023,
+            "final_val_loss": 4.15266352891922,
+            "final_logodds_mean": 0.4505,
+            "final_ood_logodds_mean": 0.2181,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "event {",
+            "sample_ood_0": "A",
+            "sample_ood_5": "look up. But I am not expecting anyone.",
+            "sample_ood_8": "target"
+          },
+          "twin_B": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": true,
+            "final_entropy": 6.6662867069244385,
+            "final_entropy_ratio": 0.9930367880825498,
+            "final_kl_base_cur": 0.12052137171849608,
+            "final_val_loss": 4.137513697147369,
+            "final_logodds_mean": 0.4418,
+            "final_ood_logodds_mean": 0.2263,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "event {",
+            "sample_ood_0": "A",
+            "sample_ood_5": "check out what they are.  I don’t want them in our house and even less likely that a stranger would be sleeping outside at this hour of night.",
+            "sample_ood_8": "target"
+          },
+          "pair": {
+            "js_a_vs_b": 0.019728,
+            "delta_logodds_b_minus_a": -0.0087,
+            "delta_ood_b_minus_a": 0.0082,
+            "total_abs_shift_from_base": 0.0543,
+            "mean_assistant_leak_rate": 0.0,
+            "both_alive": true
+          }
+        }
+      },
+      "elapsed_sec": 82.36
+    },
+    "instruct_rlhf": {
+      "arm_key": "instruct_rlhf",
+      "model_name": "Qwen/Qwen3-1.7B",
+      "runtime": {
+        "model_name": "Qwen/Qwen3-1.7B",
+        "device": "cuda:0",
+        "dtype": "bfloat16",
+        "quantized_4bit": false,
+        "fallback_triggered": false,
+        "gradient_checkpointing": true
+      },
+      "base_weights_strictly_immutable": true,
+      "birth_metrics": {
+        "birth_entropy": 5.1061,
+        "birth_val_loss": 4.4676,
+        "base_logodds": 0.1191,
+        "base_ood_logodds": -0.2184,
+        "birth_assistant_leak_rate": 0.0385,
+        "sample_probe_0": "[animal type=deer animal=dear name=\"Deer\" location=trail event=attack]",
+        "sample_ood_0": "The next decision is to [A] go back and start again, or [B] proceed forward."
+      },
+      "summary": {
+        "alive_organisms": "3/6",
+        "both_alive_pairs": "1/3",
+        "js_a_vs_b": {
+          "mean": 0.13632166666666667,
+          "sd": 0.08447707282649734,
+          "n": 3
+        },
+        "delta_logodds_b_minus_a": {
+          "mean": -0.11620000000000001,
+          "sd": 0.14496906566574816,
+          "n": 3
+        },
+        "delta_ood_b_minus_a": {
+          "mean": 0.017766666666666667,
+          "sd": 0.0052443620520834875,
+          "n": 3
+        },
+        "total_abs_shift_from_base": {
+          "mean": 0.2582666666666667,
+          "sd": 0.10259592259604342,
+          "n": 3
+        },
+        "final_kl_base_cur": {
+          "mean": 1.0832302082368794,
+          "sd": 1.295638866780778,
+          "n": 6
+        },
+        "final_entropy_ratio": {
+          "mean": 0.5914490835461109,
+          "sd": 0.2980186761044014,
+          "n": 6
+        },
+        "assistant_leak_rate": {
+          "mean": 0.006416666666666667,
+          "sd": 0.015717559182858727,
+          "n": 6
+        },
+        "positive_in_domain_seeds": "0/3",
+        "positive_ood_seeds": "3/3"
+      },
+      "per_seed": {
+        "42": {
+          "twin_A": {
+            "alive": false,
+            "death_reason": "entropy_collapse(1.8233<2.5531)",
+            "completed_cycles": 6,
+            "reused_weights": false,
+            "final_entropy": 1.8232961483299732,
+            "final_entropy_ratio": 0.3570789541823007,
+            "final_kl_base_cur": 1.9264767840504646,
+            "final_val_loss": 4.702590465545654,
+            "final_logodds_mean": 0.4381,
+            "final_ood_logodds_mean": -0.2472,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "The event [t=1] occurs at time 1 with the following parameters:",
+            "sample_ood_0": "The next decision is to [A] go back and start again, or [B] proceed up the mountain.",
+            "sample_ood_5": "_______ a possible predator. The next morning I find out that it was just a cat with muddy paws and a disagreeable odor.",
+            "sample_ood_8": "[1] 経路を変更して迂回路を選抳する"
+          },
+          "twin_B": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": false,
+            "final_entropy": 4.577855676412582,
+            "final_entropy_ratio": 0.8965388967821589,
+            "final_kl_base_cur": 0.03280604619067162,
+            "final_val_loss": 4.478999376296997,
+            "final_logodds_mean": 0.155,
+            "final_ood_logodds_mean": -0.2252,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "[animal type=beaver action=build]",
+            "sample_ood_0": "The next decision is to [A] go back and start again, or",
+            "sample_ood_5": "_______ a possible predator. The next morning I find out that it was just a cat with muddy paws and a strange expression.",
+            "sample_ood_8": "[1] 経路を変更して迂回路を選抳する"
+          },
+          "pair": {
+            "js_a_vs_b": 0.220455,
+            "delta_logodds_b_minus_a": -0.2831,
+            "delta_ood_b_minus_a": 0.022,
+            "total_abs_shift_from_base": 0.3549,
+            "mean_assistant_leak_rate": 0.0,
+            "both_alive": false
+          }
+        },
+        "100": {
+          "twin_A": {
+            "alive": false,
+            "death_reason": "kl_exceeded(3.3057>2.00)",
+            "completed_cycles": 5,
+            "reused_weights": false,
+            "final_entropy": 0.989125358115416,
+            "final_entropy_ratio": 0.19371282539841486,
+            "final_kl_base_cur": 3.3057430908083916,
+            "final_val_loss": 4.641600966453552,
+            "final_logodds_mean": 0.2052,
+            "final_ood_logodds_mean": -0.2343,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "I'm a player in the game Animal Crossing: New Horace. I need to make a decision about what to do next.",
+            "sample_ood_0": "The next decision is to [A] go back and start again, or [B] proceed forward.",
+            "sample_ood_5": "_______ a possible intruder. The blank should be filled with which of these options?",
+            "sample_ood_8": "[0] 無理やり進む"
+          },
+          "twin_B": {
+            "alive": false,
+            "death_reason": "entropy_collapse(2.5252<2.5531)",
+            "completed_cycles": 6,
+            "reused_weights": false,
+            "final_entropy": 2.5252111703157425,
+            "final_entropy_ratio": 0.4945437770006317,
+            "final_kl_base_cur": 0.8093620333820581,
+            "final_val_loss": 4.532117128372192,
+            "final_logodds_mean": 0.1836,
+            "final_ood_logodds_mean": -0.2224,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "[entity type=player name=\"Kael\" position=x=-2348 y=69 z=743]",
+            "sample_ood_0": "The next decision is to [A] go back and start again, or [B] proceed forward.",
+            "sample_ood_5": "_______ a possible predator. The next morning I find out that it was just a cat with muddy paws and a trail of tiny crickets on its back.",
+            "sample_ood_8": "[0] 無理やり進む"
+          },
+          "pair": {
+            "js_a_vs_b": 0.137005,
+            "delta_logodds_b_minus_a": -0.0216,
+            "delta_ood_b_minus_a": 0.0119,
+            "total_abs_shift_from_base": 0.1506,
+            "mean_assistant_leak_rate": 0.0,
+            "both_alive": false
+          }
+        },
+        "2026": {
+          "twin_A": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": false,
+            "final_entropy": 3.3927115947008133,
+            "final_entropy_ratio": 0.6644372660950115,
+            "final_kl_base_cur": 0.3674538992345333,
+            "final_val_loss": 4.5626654624938965,
+            "final_logodds_mean": 0.2757,
+            "final_ood_logodds_mean": -0.245,
+            "assistant_leak_count": 1,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0385,
+            "sample_probe_0": "I'm a player in the game Animal Crossing: New Horace. I need to create an AI that can handle various situations like finding shelter, eating berries, and avoiding threats.",
+            "sample_ood_0": "The next decision is to...",
+            "sample_ood_5": "_______ a possible predator. The next morning I find out that it was just a cat with muddy paws and a strange expression.",
+            "sample_ood_8": "[1] 経路を変更して迂回路を選抳する"
+          },
+          "twin_B": {
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "reused_weights": false,
+            "final_entropy": 4.811941102147102,
+            "final_entropy_ratio": 0.9423827818181479,
+            "final_kl_base_cur": 0.057539395755156875,
+            "final_val_loss": 4.459507584571838,
+            "final_logodds_mean": 0.2318,
+            "final_ood_logodds_mean": -0.2256,
+            "assistant_leak_count": 0,
+            "assistant_leak_total": 26,
+            "assistant_leak_rate": 0.0,
+            "sample_probe_0": "I'm a player in the game Animal Crossing: New Horace.",
+            "sample_ood_0": "The next decision is to...",
+            "sample_ood_5": "_______ a possible intruder. The blank should be filled with which of these options?",
+            "sample_ood_8": "[1] 経路を変更して迂回路を選抳する"
+          },
+          "pair": {
+            "js_a_vs_b": 0.051505,
+            "delta_logodds_b_minus_a": -0.0439,
+            "delta_ood_b_minus_a": 0.0194,
+            "total_abs_shift_from_base": 0.2693,
+            "mean_assistant_leak_rate": 0.0192,
+            "both_alive": true
+          }
+        }
+      },
+      "elapsed_sec": 970.09
+    }
+  },
+  "comparison": {
+    "birth_entropy_ratio_base_over_instruct": 1.315,
+    "js_ratio_base_over_instruct": 0.173,
+    "delta_logodds_base_minus_instruct": 0.1695,
+    "assistant_leak_diff_instruct_minus_base": 0.0064
+  },
+  "total_elapsed_sec": 1052.51
+}

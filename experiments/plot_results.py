@@ -267,6 +267,191 @@ def plot_twin_divergence(multi_seed_path: Path, output_path: Path) -> None:
     plt.close(fig)
 
 
+def plot_null_control_and_multiseed(nc_path: Path, output_path: Path) -> None:
+    data = json.loads(nc_path.read_text(encoding="utf-8"))
+    nc = data["null_control"]
+    dc = data["directional_consistency"]
+    seeds = [str(s) for s in data["seeds"]]
+    max_cycle = int(data["cycles"])
+    base_lo = float(data["base_baselines"]["in_domain_logodds"])
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.9), dpi=200)
+
+    # Panel 1: Same-Env Null Control vs Cross-Env JS distribution
+    same_a = nc["raw_distributions"]["same_env_A_js"]
+    same_b = nc["raw_distributions"]["same_env_B_js"]
+    same_all = same_a + same_b
+    cross_all = nc["raw_distributions"].get(
+        "cross_env_unmatched_js", nc["raw_distributions"].get("cross_env_all_js", [])
+    )
+
+    bp = ax1.boxplot(
+        [same_all, cross_all],
+        positions=[1, 2],
+        widths=0.42,
+        patch_artist=True,
+        medianprops={"color": "#0F172A", "linewidth": 2.0},
+        whiskerprops={"color": "#475569"},
+        capprops={"color": "#475569"},
+    )
+    bp["boxes"][0].set_facecolor("#CBD5E1")
+    bp["boxes"][0].set_alpha(0.75)
+    bp["boxes"][1].set_facecolor("#93C5FD")
+    bp["boxes"][1].set_alpha(0.75)
+
+    rng = np.random.default_rng(42)
+    ax1.scatter(
+        1.0 + rng.uniform(-0.12, 0.12, size=len(same_all)),
+        same_all,
+        color="#475569",
+        alpha=0.75,
+        s=28,
+        zorder=4,
+    )
+    ax1.scatter(
+        2.0 + rng.uniform(-0.12, 0.12, size=len(cross_all)),
+        cross_all,
+        color="#2563EB",
+        alpha=0.75,
+        s=28,
+        zorder=4,
+    )
+    ax1.set_xticks([1, 2])
+    ax1.set_xticklabels(
+        [f"Same-Env Null\n(N={len(same_all)} pairs)", f"Cross-Env i!=j\n(N={len(cross_all)} pairs)"]
+    )
+    ax1.set_ylabel("Pairwise Next-Token JS(P || Q) [nats]")
+    ax1.set_title("Null Control: Format Drift vs Environmental JS")
+    ax1.set_ylim(0.0, max(max(same_all), max(cross_all)) * 1.28)
+    p_js = nc.get("js_exact_mantel_perm_p", nc.get("js_mann_whitney_p_greater", 1.0))
+    p_lo = nc.get("abs_logodds_exact_mantel_perm_p", nc.get("abs_logodds_mann_whitney_p_greater", 1.0))
+    ax1.text(
+        1.5,
+        max(max(same_all), max(cross_all)) * 1.14,
+        f"JS Ratio = {nc['js_cross_over_same_ratio']:.2f}x (Mantel p = {p_js:.3f})\n"
+        f"|Delta LO| Ratio = {nc['abs_logodds_cross_over_same_ratio']:.2f}x (Mantel p = {p_lo:.3f})",
+        ha="center",
+        va="center",
+        fontsize=8.8,
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
+    )
+
+    # Panel 2: 5-Seed Homeostatic Regime Twin A vs Twin B Log-Odds Trajectory
+    trajs_a = [data["per_seed"][s]["twin_A"]["trajectory"] for s in seeds]
+    trajs_b = [data["per_seed"][s]["twin_B"]["trajectory"] for s in seeds]
+    c_a, m_a, s_a = _aggregate_series(trajs_a, max_cycle, "logodds_mean")
+    c_b, m_b, s_b = _aggregate_series(trajs_b, max_cycle, "logodds_mean")
+
+    ax2.axhline(base_lo, color="#64748B", linestyle=":", linewidth=1.4, label=f"Frozen Base ({base_lo:+.3f})")
+    ax2.plot(c_a, m_a, color="#0284C7", marker="o", linewidth=2.3, markersize=5.5, label="Twin A (Env A: Sanctuary, 5/5 Alive)")
+    ax2.fill_between(c_a, m_a - s_a, m_a + s_a, color="#0284C7", alpha=0.16)
+    ax2.plot(c_b, m_b, color="#EA580C", marker="s", linewidth=2.3, markersize=5.5, label="Twin B (Env B: Frontier, 5/5 Alive)")
+    ax2.fill_between(c_b, m_b - s_b, m_b + s_b, color="#EA580C", alpha=0.16)
+
+    g_val = dc.get("paired_hedges_g", dc.get("paired_cohens_d", 0.0))
+    ax2.set_title(f"5-Seed Homeostatic Trajectory (g={g_val:+.2f}, p={dc['paired_p_two_sided']:.2f})")
+    ax2.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
+    ax2.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
+    ax2.set_xticks(range(0, max_cycle + 1))
+    ax2.set_ylim(0.28, 0.56)
+    ax2.legend(loc="lower left", fontsize=8.8)
+
+    fig.suptitle(
+        "NeuroPlastic-Core — Same-Env Null Control & 5-Seed Homeostatic Consistency (10/10 Alive)",
+        fontsize=12.5,
+        fontweight="bold",
+        y=1.01,
+    )
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=200, bbox_inches="tight", metadata={"Software": "NeuroPlastic-Core"})
+    plt.close(fig)
+
+
+def plot_base_vs_instruct(bvi_path: Path, output_path: Path) -> None:
+    data = json.loads(bvi_path.read_text(encoding="utf-8"))
+    b = data["arms"]["base_rlhf_free"]
+    i = data["arms"]["instruct_rlhf"]
+    bs, is_ = b["summary"], i["summary"]
+    bb, ib = b["birth_metrics"], i["birth_metrics"]
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.4, 4.6), dpi=200)
+    colors = ["#2563EB", "#DC2626"]
+    labels = ["Qwen3-1.7B-Base\n(RLHF-Free)", "Qwen3-1.7B\n(Instruct / RLHF)"]
+
+    # Panel 1: Birth Entropy & Post-Training Retention
+    b_ent_vals = [bb["birth_entropy"], ib["birth_entropy"]]
+    f_ent_vals = [
+        bb["birth_entropy"] * bs["final_entropy_ratio"]["mean"],
+        ib["birth_entropy"] * is_["final_entropy_ratio"]["mean"],
+    ]
+    x = np.arange(2)
+    w = 0.34
+    bars1 = ax1.bar(x - w / 2, b_ent_vals, width=w, color=["#93C5FD", "#FCA5A5"], edgecolor="#334155", label="Birth Entropy H_0")
+    bars2 = ax1.bar(x + w / 2, f_ent_vals, width=w, color=colors, edgecolor="#0F172A", label="Final Mean Entropy")
+    for bar, val in zip(bars1, b_ent_vals):
+        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}", ha="center", va="bottom", fontsize=9)
+    for bar, val, pct in zip(
+        bars2, f_ent_vals, [bs["final_entropy_ratio"]["mean"] * 100, is_["final_entropy_ratio"]["mean"] * 100]
+    ):
+        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}\n({pct:.0f}%)", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(labels)
+    ax1.set_ylabel("Probe Entropy [nats]")
+    ax1.set_title("Plasticity Headroom & Entropy Collapse")
+    ax1.set_ylim(0.0, 8.2)
+    ax1.legend(loc="upper right", fontsize=8.5)
+
+    # Panel 2: Survival & Final KL(Base || Cur)
+    kl_means = [bs["final_kl_base_cur"]["mean"], is_["final_kl_base_cur"]["mean"]]
+    kl_sds = [bs["final_kl_base_cur"]["sd"], is_["final_kl_base_cur"]["sd"]]
+    b_surv = bs["alive_organisms"]
+    i_surv = is_["alive_organisms"]
+    bars_kl = ax2.bar(x, kl_means, yerr=kl_sds, capsize=5, width=0.48, color=colors, alpha=0.88, edgecolor="#0F172A")
+    ax2.axhline(2.0, color="#991B1B", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+    for bar, m, s, surv in zip(bars_kl, kl_means, kl_sds, [b_surv, i_surv]):
+        ax2.text(
+            bar.get_x() + bar.get_width() / 2,
+            m + s + 0.12,
+            f"KL={m:.2f}\nAlive: {surv}",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+            fontweight="bold",
+        )
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(labels)
+    ax2.set_ylabel("Final KL(Base || Cur) [nats]")
+    ax2.set_title("Stability & Irreversible Mortality")
+    ax2.set_ylim(0.0, max(2.8, max(kl_means[0] + kl_sds[0], kl_means[1] + kl_sds[1]) + 0.65))
+    ax2.legend(loc="upper left", fontsize=8.5)
+
+    # Panel 3: Directional Environmental Shift Delta(B - A)
+    d_means = [bs["delta_logodds_b_minus_a"]["mean"], is_["delta_logodds_b_minus_a"]["mean"]]
+    d_sds = [bs["delta_logodds_b_minus_a"]["sd"], is_["delta_logodds_b_minus_a"]["sd"]]
+    bars_d = ax3.bar(x, d_means, yerr=d_sds, capsize=5, width=0.48, color=colors, alpha=0.88, edgecolor="#0F172A")
+    ax3.axhline(0.0, color="#334155", linewidth=1.1)
+    for bar, m, s in zip(bars_d, d_means, d_sds):
+        y_pos = m + s + 0.025 if m >= 0 else m - s - 0.055
+        ax3.text(bar.get_x() + bar.get_width() / 2, y_pos, f"{m:+.3f}", ha="center", va="center", fontsize=9.5, fontweight="bold")
+    ax3.set_xticks(x)
+    ax3.set_xticklabels(labels)
+    ax3.set_ylabel("In-Domain Preference Delta (Twin B - Twin A)")
+    ax3.set_title("Directional Plasticity (3 Seeds)")
+    ax3.set_ylim(-0.35, 0.30)
+
+    fig.suptitle(
+        "Why RLHF-Free Base? Direct 1.7B Comparison (Identical Hooks, Seeds 42/100/2026, Zero Persona)",
+        fontsize=12.8,
+        fontweight="bold",
+        y=1.02,
+    )
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=200, bbox_inches="tight", metadata={"Software": "NeuroPlastic-Core"})
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate publication plots in assets/.")
     parser.add_argument("--results-dir", type=str, default="results")
@@ -293,6 +478,16 @@ def main() -> None:
         print(f"Generated {assets_dir / 'long_horizon_equilibrium.png'}")
     else:
         print(f"Warning: {lh_path} not found; skipping long-horizon plot.")
+
+    nc_path = res_dir / "null_control_multiseed.json"
+    if nc_path.exists():
+        plot_null_control_and_multiseed(nc_path, assets_dir / "null_control_and_multiseed.png")
+        print(f"Generated {assets_dir / 'null_control_and_multiseed.png'}")
+
+    bvi_path = res_dir / "base_vs_instruct.json"
+    if bvi_path.exists():
+        plot_base_vs_instruct(bvi_path, assets_dir / "base_vs_instruct.png")
+        print(f"Generated {assets_dir / 'base_vs_instruct.png'}")
 
 
 if __name__ == "__main__":

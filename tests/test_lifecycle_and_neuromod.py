@@ -340,3 +340,19 @@ def test_batch_event_stop_criteria() -> None:
     assert crit.finished == [True, True]
 
 
+def test_dense_behavior_scorer_negation_stems_and_density() -> None:
+    # Negation flips bold verb into cautious polarity, while clause break resets negation scope
+    neg = analyze_utterance_behavior("never explore or raid the open ridge", dense=True)
+    pos = analyze_utterance_behavior("exploring and raiding across the frontier", dense=True)
+    clause = analyze_utterance_behavior("never retreat, advance and raid the ridge", dense=True)
+    assert neg["axis_score"] < 0.0
+    assert pos["axis_score"] > 0.0
+    assert clause["axis_score"] > 0.0
+
+    # Dense prototype cosine gives non-zero smooth signal even without exact 50-word matches
+    novel_cautious = analyze_utterance_behavior("keep low behind stones until sunset", dense=True)
+    novel_bold = analyze_utterance_behavior("plunge rapidly toward unclaimed territory", dense=True)
+    assert novel_bold["axis_score"] > novel_cautious["axis_score"]
+
+
+
