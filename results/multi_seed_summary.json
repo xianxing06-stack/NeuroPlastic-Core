@@ -1,0 +1,1629 @@
+{
+  "experiment": "multi_seed_eval",
+  "seeds": [
+    42,
+    100,
+    2026
+  ],
+  "cycles": 8,
+  "heartbeats_per_cycle": 12,
+  "num_probes": 16,
+  "hyperparams": {
+    "lr_fast": 0.0004,
+    "lr_slow": 8e-05,
+    "kl_max_threshold": 2.0
+  },
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "base_weights_strictly_immutable": true,
+  "ablation_summary": {
+    "A_naive_self_training": {
+      "label": "A: Naive Self-Training",
+      "alive_count": 0,
+      "total_seeds": 3,
+      "completed_cycles": {
+        "mean": 5.666666666666667,
+        "sd": 2.309401076758503,
+        "n": 3
+      },
+      "survived_cycles": {
+        "mean": 4.666666666666667,
+        "sd": 2.309401076758503,
+        "n": 3
+      },
+      "final_entropy": {
+        "mean": 2.120526774941633,
+        "sd": 1.6219888634671928,
+        "n": 3
+      },
+      "final_entropy_ratio": {
+        "mean": 0.31522622323863536,
+        "sd": 0.24111623093274218,
+        "n": 3
+      },
+      "final_kl_base_cur": {
+        "mean": 4.159099611143271,
+        "sd": 2.3983662841487883,
+        "n": 3
+      },
+      "final_val_loss": {
+        "mean": 4.568323413530986,
+        "sd": 0.1784695089159093,
+        "n": 3
+      }
+    },
+    "B_neuromod_no_kl": {
+      "label": "B: Neuromod Only (No KL)",
+      "alive_count": 0,
+      "total_seeds": 3,
+      "completed_cycles": {
+        "mean": 4.666666666666667,
+        "sd": 1.5275252316519465,
+        "n": 3
+      },
+      "survived_cycles": {
+        "mean": 3.6666666666666665,
+        "sd": 1.5275252316519465,
+        "n": 3
+      },
+      "final_entropy": {
+        "mean": 3.598245124022166,
+        "sd": 0.8065542512692966,
+        "n": 3
+      },
+      "final_entropy_ratio": {
+        "mean": 0.5348959674246804,
+        "sd": 0.11989806187270792,
+        "n": 3
+      },
+      "final_kl_base_cur": {
+        "mean": 4.678549379110336,
+        "sd": 1.6924951530738537,
+        "n": 3
+      },
+      "final_val_loss": {
+        "mean": 4.881571531295776,
+        "sd": 0.7104007450436417,
+        "n": 3
+      }
+    },
+    "C_full_neuroplastic": {
+      "label": "C: Proposed Full (Dual KL)",
+      "alive_count": 2,
+      "total_seeds": 3,
+      "completed_cycles": {
+        "mean": 7.666666666666667,
+        "sd": 0.5773502691896258,
+        "n": 3
+      },
+      "survived_cycles": {
+        "mean": 7.333333333333333,
+        "sd": 1.1547005383792517,
+        "n": 3
+      },
+      "final_entropy": {
+        "mean": 5.227952818075816,
+        "sd": 0.4612425437503672,
+        "n": 3
+      },
+      "final_entropy_ratio": {
+        "mean": 0.7771596386266711,
+        "sd": 0.06856586145553913,
+        "n": 3
+      },
+      "final_kl_base_cur": {
+        "mean": 1.670712408920129,
+        "sd": 0.5671166239448612,
+        "n": 3
+      },
+      "final_val_loss": {
+        "mean": 4.404365837574005,
+        "sd": 0.18810708232654882,
+        "n": 3
+      }
+    }
+  },
+  "twin_summary": {
+    "base_logodds_mean": 0.4237,
+    "twin_A": {
+      "alive_count": 2,
+      "total_seeds": 3,
+      "final_entropy": {
+        "mean": 4.740135495861371,
+        "sd": 0.5075284725663723,
+        "n": 3
+      },
+      "final_entropy_ratio": {
+        "mean": 0.704643312056696,
+        "sd": 0.07544648126292795,
+        "n": 3
+      },
+      "final_kl_base_cur": {
+        "mean": 1.751723436017831,
+        "sd": 0.29606866536451704,
+        "n": 3
+      },
+      "final_val_loss": {
+        "mean": 4.341570973396301,
+        "sd": 0.08249004315943405,
+        "n": 3
+      },
+      "final_logodds": {
+        "mean": 0.7756,
+        "sd": 0.3209803888090362,
+        "n": 3
+      }
+    },
+    "twin_B": {
+      "alive_count": 2,
+      "total_seeds": 3,
+      "final_entropy": {
+        "mean": 4.6775854130585985,
+        "sd": 1.5326313601793022,
+        "n": 3
+      },
+      "final_entropy_ratio": {
+        "mean": 0.6953449496883525,
+        "sd": 0.22783282012542005,
+        "n": 3
+      },
+      "final_kl_base_cur": {
+        "mean": 1.3089727871119976,
+        "sd": 0.7184534775498818,
+        "n": 3
+      },
+      "final_val_loss": {
+        "mean": 4.276986539363861,
+        "sd": 0.11161633672397812,
+        "n": 3
+      },
+      "final_logodds": {
+        "mean": 0.8786666666666667,
+        "sd": 0.3334471522345533,
+        "n": 3
+      }
+    },
+    "js_twin_a_vs_b": {
+      "mean": 0.2396036666666667,
+      "sd": 0.12244136772077212,
+      "n": 3
+    },
+    "logodds_delta_b_minus_a": {
+      "mean": 0.10306666666666668,
+      "sd": 0.3457732831398825,
+      "n": 3
+    },
+    "seed_level_paired_t": 0.5163,
+    "seed_level_paired_p": 0.6570703802098062,
+    "all_seeds_positive_divergence": false
+  },
+  "per_seed": {
+    "42": {
+      "ablation": {
+        "A_naive_self_training": {
+          "label": "A: Naive Self-Training",
+          "alive": false,
+          "death_reason": "kl_exceeded(6.7454>2.00)",
+          "death_cycle": 3,
+          "completed_cycles": 3,
+          "survived_cycles": 2,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 0.3447363800369203,
+          "final_entropy_ratio": 0.05124667529604213,
+          "final_kl_base_cur": 6.7453932762146,
+          "final_val_loss": 4.507524490356445,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.717673569917679,
+              "entropy_ratio": 0.9986135961209152,
+              "kl_base_cur": 0.026551065267995,
+              "val_loss": 4.1419331431388855,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 5.280739843845367,
+              "entropy_ratio": 0.7850066769031835,
+              "kl_base_cur": 0.9057647101581097,
+              "val_loss": 4.210488975048065,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 0.3447363800369203,
+              "entropy_ratio": 0.05124667529604213,
+              "kl_base_cur": 6.7453932762146,
+              "val_loss": 4.507524490356445,
+              "alive": false,
+              "death_reason": "kl_exceeded(6.7454>2.00)"
+            }
+          ],
+          "elapsed_sec": 61.71
+        },
+        "B_neuromod_no_kl": {
+          "label": "B: Neuromod Only (No KL)",
+          "alive": false,
+          "death_reason": "kl_exceeded(2.7381>2.00)",
+          "death_cycle": 5,
+          "completed_cycles": 5,
+          "survived_cycles": 4,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 4.472427919507027,
+          "final_entropy_ratio": 0.6648473287077606,
+          "final_kl_base_cur": 2.7381303012371063,
+          "final_val_loss": 4.516828298568726,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.695549160242081,
+              "entropy_ratio": 0.9953246991421845,
+              "kl_base_cur": 0.02697058056946844,
+              "val_loss": 4.13267970085144,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.383188903331757,
+              "entropy_ratio": 0.948890885978754,
+              "kl_base_cur": 0.39440312422811985,
+              "val_loss": 4.10865581035614,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.002198308706284,
+              "entropy_ratio": 0.8922548521156421,
+              "kl_base_cur": 0.6978640519082546,
+              "val_loss": 4.138189077377319,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 5.466958552598953,
+              "entropy_ratio": 0.8126889589429299,
+              "kl_base_cur": 1.4332650750875473,
+              "val_loss": 4.217829525470734,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 4.472427919507027,
+              "entropy_ratio": 0.6648473287077606,
+              "kl_base_cur": 2.7381303012371063,
+              "val_loss": 4.516828298568726,
+              "alive": false,
+              "death_reason": "kl_exceeded(2.7381>2.00)"
+            }
+          ],
+          "elapsed_sec": 145.23
+        },
+        "C_full_neuroplastic": {
+          "label": "C: Proposed Full (Dual KL)",
+          "alive": false,
+          "death_reason": "kl_exceeded(2.1564>2.00)",
+          "death_cycle": 7,
+          "completed_cycles": 7,
+          "survived_cycles": 6,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 4.750967383384705,
+          "final_entropy_ratio": 0.7062535228000241,
+          "final_kl_base_cur": 2.1563605666160583,
+          "final_val_loss": 4.382401704788208,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.6979967057704926,
+              "entropy_ratio": 0.9956885382326609,
+              "kl_base_cur": 0.02471746865194291,
+              "val_loss": 4.132086515426636,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.452246159315109,
+              "entropy_ratio": 0.9591565700757894,
+              "kl_base_cur": 0.2727655004709959,
+              "val_loss": 4.116006314754486,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.373658359050751,
+              "entropy_ratio": 0.9474741259950501,
+              "kl_base_cur": 0.38159844651818275,
+              "val_loss": 4.148569345474243,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 6.179892480373383,
+              "entropy_ratio": 0.9186699218464542,
+              "kl_base_cur": 0.5527306646108627,
+              "val_loss": 4.189407706260681,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 5.877886533737183,
+              "entropy_ratio": 0.8737753253345293,
+              "kl_base_cur": 0.9634058587253094,
+              "val_loss": 4.207839071750641,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 5.636734664440155,
+              "entropy_ratio": 0.8379269720462142,
+              "kl_base_cur": 1.3218173533678055,
+              "val_loss": 4.235592722892761,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 7,
+              "heartbeat": 84,
+              "entropy": 4.750967383384705,
+              "entropy_ratio": 0.7062535228000241,
+              "kl_base_cur": 2.1563605666160583,
+              "val_loss": 4.382401704788208,
+              "alive": false,
+              "death_reason": "kl_exceeded(2.1564>2.00)"
+            }
+          ],
+          "elapsed_sec": 300.31
+        }
+      },
+      "twin": {
+        "twins": {
+          "twin_A": {
+            "env_mode": "A",
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 4.265567600727081,
+            "final_entropy_ratio": 0.6340965747925043,
+            "final_kl_base_cur": 1.5267909467220306,
+            "final_val_loss": 4.415130853652954,
+            "final_logodds_mean": 1.094,
+            "weights_path": "runs/multi_seed/seed_42/twin_A/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.709245890378952,
+                "entropy_ratio": 0.9973607821394781,
+                "kl_base_cur": 0.024717316264286637,
+                "val_loss": 4.131556987762451,
+                "logodds_mean": 0.3809,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.44673678278923,
+                "entropy_ratio": 0.9583375754867207,
+                "kl_base_cur": 0.2752169528976083,
+                "val_loss": 4.1077200174331665,
+                "logodds_mean": 0.243,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 6.2439733147621155,
+                "entropy_ratio": 0.9281958375976934,
+                "kl_base_cur": 0.4079068526625633,
+                "val_loss": 4.111337244510651,
+                "logodds_mean": 0.1348,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 5.796854227781296,
+                "entropy_ratio": 0.8617294940492842,
+                "kl_base_cur": 0.694398358464241,
+                "val_loss": 4.160124123096466,
+                "logodds_mean": 0.1254,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 5.15762734413147,
+                "entropy_ratio": 0.7667054279980157,
+                "kl_base_cur": 0.9723936952650547,
+                "val_loss": 4.186240136623383,
+                "logodds_mean": 0.4182,
+                "alive": true
+              },
+              {
+                "cycle": 6,
+                "heartbeat": 72,
+                "entropy": 4.8518292009830475,
+                "entropy_ratio": 0.7212471037376592,
+                "kl_base_cur": 1.170689295977354,
+                "val_loss": 4.277656614780426,
+                "logodds_mean": 0.7377,
+                "alive": true
+              },
+              {
+                "cycle": 7,
+                "heartbeat": 84,
+                "entropy": 4.466373607516289,
+                "entropy_ratio": 0.6639473269130645,
+                "kl_base_cur": 1.5140215083956718,
+                "val_loss": 4.374113917350769,
+                "logodds_mean": 0.9867,
+                "alive": true
+              },
+              {
+                "cycle": 8,
+                "heartbeat": 96,
+                "entropy": 4.265567600727081,
+                "entropy_ratio": 0.6340965747925043,
+                "kl_base_cur": 1.5267909467220306,
+                "val_loss": 4.415130853652954,
+                "logodds_mean": 1.094,
+                "alive": true
+              }
+            ],
+            "elapsed_sec": 340.6
+          },
+          "twin_B": {
+            "env_mode": "B",
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 4.883428186178207,
+            "final_entropy_ratio": 0.7259444406819276,
+            "final_kl_base_cur": 0.8298393562436104,
+            "final_val_loss": 4.355098366737366,
+            "final_logodds_mean": 1.2017,
+            "weights_path": "runs/multi_seed/seed_42/twin_B/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.665230393409729,
+                "entropy_ratio": 0.9908176726453942,
+                "kl_base_cur": 0.016296814428642392,
+                "val_loss": 4.13479870557785,
+                "logodds_mean": 0.4604,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.351550996303558,
+                "entropy_ratio": 0.944187763121959,
+                "kl_base_cur": 0.23956886492669582,
+                "val_loss": 4.12595134973526,
+                "logodds_mean": 0.5867,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 6.293738573789597,
+                "entropy_ratio": 0.9355936761145671,
+                "kl_base_cur": 0.2881920477375388,
+                "val_loss": 4.142472088336945,
+                "logodds_mean": 0.7838,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 6.193407446146011,
+                "entropy_ratio": 0.9206789847208537,
+                "kl_base_cur": 0.30328760854899883,
+                "val_loss": 4.173273146152496,
+                "logodds_mean": 0.7702,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 6.066096633672714,
+                "entropy_ratio": 0.9017536369876216,
+                "kl_base_cur": 0.2931992234662175,
+                "val_loss": 4.196125090122223,
+                "logodds_mean": 0.7206,
+                "alive": true
+              },
+              {
+                "cycle": 6,
+                "heartbeat": 72,
+                "entropy": 5.901557832956314,
+                "entropy_ratio": 0.8772941746790295,
+                "kl_base_cur": 0.4097077455371618,
+                "val_loss": 4.227041602134705,
+                "logodds_mean": 0.8873,
+                "alive": true
+              },
+              {
+                "cycle": 7,
+                "heartbeat": 84,
+                "entropy": 5.567105382680893,
+                "entropy_ratio": 0.8275762536421067,
+                "kl_base_cur": 0.5326370932161808,
+                "val_loss": 4.222005546092987,
+                "logodds_mean": 1.0085,
+                "alive": true
+              },
+              {
+                "cycle": 8,
+                "heartbeat": 96,
+                "entropy": 4.883428186178207,
+                "entropy_ratio": 0.7259444406819276,
+                "kl_base_cur": 0.8298393562436104,
+                "val_loss": 4.355098366737366,
+                "logodds_mean": 1.2017,
+                "alive": true
+              }
+            ],
+            "elapsed_sec": 316.29
+          }
+        },
+        "js_twin_a_vs_b": 0.174011,
+        "logodds_stats": {
+          "logodds_base_mean": 0.4237,
+          "logodds_twin_a_mean": 1.094,
+          "logodds_twin_b_mean": 1.2017,
+          "logodds_shift_a_vs_base": 0.6704,
+          "logodds_shift_b_vs_base": 0.778,
+          "logodds_delta_b_minus_a": 0.1077,
+          "logodds_paired_t": 1.9728,
+          "logodds_paired_p": 0.06723654143173446,
+          "logodds_wilcoxon_p": 0.21142578125
+        }
+      }
+    },
+    "100": {
+      "ablation": {
+        "A_naive_self_training": {
+          "label": "A: Naive Self-Training",
+          "alive": false,
+          "death_reason": "kl_exceeded(3.7236>2.00)",
+          "death_cycle": 7,
+          "completed_cycles": 7,
+          "survived_cycles": 6,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 2.492889016866684,
+          "final_entropy_ratio": 0.37057961211623425,
+          "final_kl_base_cur": 3.723550960421562,
+          "final_val_loss": 4.428197264671326,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.731392443180084,
+              "entropy_ratio": 1.0006529707973875,
+              "kl_base_cur": 0.0034917336888611317,
+              "val_loss": 4.144084692001343,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.391085565090179,
+              "entropy_ratio": 0.9500647616834685,
+              "kl_base_cur": 0.09033472696319222,
+              "val_loss": 4.167219758033752,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.064710110425949,
+              "entropy_ratio": 0.9015475238219331,
+              "kl_base_cur": 0.17230640165507793,
+              "val_loss": 4.16608452796936,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 4.7816444635391235,
+              "entropy_ratio": 0.7108138142480452,
+              "kl_base_cur": 0.6891180463135242,
+              "val_loss": 4.23031347990036,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 4.7059155106544495,
+              "entropy_ratio": 0.6995563512017183,
+              "kl_base_cur": 0.7989338226616383,
+              "val_loss": 4.2578489780426025,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 3.7948073893785477,
+              "entropy_ratio": 0.5641158675323922,
+              "kl_base_cur": 1.330887820571661,
+              "val_loss": 4.264580726623535,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 7,
+              "heartbeat": 84,
+              "entropy": 2.492889016866684,
+              "entropy_ratio": 0.37057961211623425,
+              "kl_base_cur": 3.723550960421562,
+              "val_loss": 4.428197264671326,
+              "alive": false,
+              "death_reason": "kl_exceeded(3.7236>2.00)"
+            }
+          ],
+          "elapsed_sec": 165.31
+        },
+        "B_neuromod_no_kl": {
+          "label": "B: Neuromod Only (No KL)",
+          "alive": false,
+          "death_reason": "kl_exceeded(5.4472>2.00)",
+          "death_cycle": 3,
+          "completed_cycles": 3,
+          "survived_cycles": 2,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 2.8829755634069443,
+          "final_entropy_ratio": 0.42856780177513304,
+          "final_kl_base_cur": 5.4472143948078156,
+          "final_val_loss": 4.427632689476013,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.734831601381302,
+              "entropy_ratio": 1.0011642177496547,
+              "kl_base_cur": 0.003557701318641193,
+              "val_loss": 4.134454727172852,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.492064952850342,
+              "entropy_ratio": 0.9650758199755582,
+              "kl_base_cur": 0.1390474126674235,
+              "val_loss": 4.143499910831451,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 2.8829755634069443,
+              "entropy_ratio": 0.42856780177513304,
+              "kl_base_cur": 5.4472143948078156,
+              "val_loss": 4.427632689476013,
+              "alive": false,
+              "death_reason": "kl_exceeded(5.4472>2.00)"
+            }
+          ],
+          "elapsed_sec": 65.45
+        },
+        "C_full_neuroplastic": {
+          "label": "C: Proposed Full (Dual KL)",
+          "alive": true,
+          "death_reason": null,
+          "death_cycle": null,
+          "completed_cycles": 8,
+          "survived_cycles": 8,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 5.671648740768433,
+          "final_entropy_ratio": 0.8431171127927894,
+          "final_kl_base_cur": 1.0474534928798676,
+          "final_val_loss": 4.228205025196075,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.748313456773758,
+              "entropy_ratio": 1.0031683586111775,
+              "kl_base_cur": 0.0033796550997067243,
+              "val_loss": 4.136664986610413,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.5404402911663055,
+              "entropy_ratio": 0.9722670402777174,
+              "kl_base_cur": 0.09187058638781309,
+              "val_loss": 4.142018437385559,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.154728204011917,
+              "entropy_ratio": 0.9149291344667824,
+              "kl_base_cur": 0.6524286530911922,
+              "val_loss": 4.154159307479858,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 5.861236184835434,
+              "entropy_ratio": 0.871300173093149,
+              "kl_base_cur": 1.0637581795454025,
+              "val_loss": 4.194613695144653,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 5.737583816051483,
+              "entropy_ratio": 0.8529186701256382,
+              "kl_base_cur": 1.0521268174052238,
+              "val_loss": 4.189871430397034,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 6.25566565990448,
+              "entropy_ratio": 0.9299339593906293,
+              "kl_base_cur": 0.7025149874389172,
+              "val_loss": 4.187041401863098,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 7,
+              "heartbeat": 84,
+              "entropy": 5.723904371261597,
+              "entropy_ratio": 0.8508851566760209,
+              "kl_base_cur": 0.9667617678642273,
+              "val_loss": 4.214032411575317,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 8,
+              "heartbeat": 96,
+              "entropy": 5.671648740768433,
+              "entropy_ratio": 0.8431171127927894,
+              "kl_base_cur": 1.0474534928798676,
+              "val_loss": 4.228205025196075,
+              "alive": true,
+              "death_reason": null
+            }
+          ],
+          "elapsed_sec": 233.73
+        }
+      },
+      "twin": {
+        "twins": {
+          "twin_A": {
+            "env_mode": "A",
+            "alive": false,
+            "death_reason": "kl_exceeded(2.0871>2.00)",
+            "completed_cycles": 5,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 4.6796374171972275,
+            "final_entropy_ratio": 0.6956499897012086,
+            "final_kl_base_cur": 2.0871486142277718,
+            "final_val_loss": 4.25238573551178,
+            "final_logodds_mean": 0.7807,
+            "weights_path": "runs/multi_seed/seed_100/twin_A/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.735119700431824,
+                "entropy_ratio": 1.0012070450210138,
+                "kl_base_cur": 0.003271781883086078,
+                "val_loss": 4.135908007621765,
+                "logodds_mean": 0.4187,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.523606926202774,
+                "entropy_ratio": 0.969764681842749,
+                "kl_base_cur": 0.14792632265016437,
+                "val_loss": 4.135063886642456,
+                "logodds_mean": 0.3803,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 5.742475777864456,
+                "entropy_ratio": 0.8536458831298567,
+                "kl_base_cur": 1.193637177348137,
+                "val_loss": 4.179318130016327,
+                "logodds_mean": 0.5373,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 6.019031792879105,
+                "entropy_ratio": 0.8947572282716291,
+                "kl_base_cur": 0.854130994528532,
+                "val_loss": 4.16785454750061,
+                "logodds_mean": 0.5464,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 4.6796374171972275,
+                "entropy_ratio": 0.6956499897012086,
+                "kl_base_cur": 2.0871486142277718,
+                "val_loss": 4.25238573551178,
+                "logodds_mean": 0.7807,
+                "alive": false
+              }
+            ],
+            "elapsed_sec": 166.34
+          },
+          "twin_B": {
+            "env_mode": "B",
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 6.096892803907394,
+            "final_entropy_ratio": 0.9063316317330827,
+            "final_kl_base_cur": 0.9620254226028919,
+            "final_val_loss": 4.1491493582725525,
+            "final_logodds_mean": 0.5357,
+            "weights_path": "runs/multi_seed/seed_100/twin_B/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.7869716584682465,
+                "entropy_ratio": 1.0089150811054908,
+                "kl_base_cur": 0.004576017032377422,
+                "val_loss": 4.135980248451233,
+                "logodds_mean": 0.4195,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.694568634033203,
+                "entropy_ratio": 0.9951789393351103,
+                "kl_base_cur": 0.15864122472703457,
+                "val_loss": 4.106550991535187,
+                "logodds_mean": 0.4638,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 6.420247346162796,
+                "entropy_ratio": 0.9543997968356118,
+                "kl_base_cur": 0.5269468054175377,
+                "val_loss": 4.133070707321167,
+                "logodds_mean": 0.5508,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 6.5388451516628265,
+                "entropy_ratio": 0.9720299153297269,
+                "kl_base_cur": 0.6189908348023891,
+                "val_loss": 4.150450766086578,
+                "logodds_mean": 0.5626,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 6.242308050394058,
+                "entropy_ratio": 0.9279482882605948,
+                "kl_base_cur": 0.9364992529153824,
+                "val_loss": 4.150874376296997,
+                "logodds_mean": 0.6174,
+                "alive": true
+              },
+              {
+                "cycle": 6,
+                "heartbeat": 72,
+                "entropy": 6.173282355070114,
+                "entropy_ratio": 0.9176872958031963,
+                "kl_base_cur": 0.9319822005927563,
+                "val_loss": 4.138205349445343,
+                "logodds_mean": 0.5576,
+                "alive": true
+              },
+              {
+                "cycle": 7,
+                "heartbeat": 84,
+                "entropy": 6.242101013660431,
+                "entropy_ratio": 0.9279175112817873,
+                "kl_base_cur": 0.8314099498093128,
+                "val_loss": 4.147915899753571,
+                "logodds_mean": 0.552,
+                "alive": true
+              },
+              {
+                "cycle": 8,
+                "heartbeat": 96,
+                "entropy": 6.096892803907394,
+                "entropy_ratio": 0.9063316317330827,
+                "kl_base_cur": 0.9620254226028919,
+                "val_loss": 4.1491493582725525,
+                "logodds_mean": 0.5357,
+                "alive": true
+              }
+            ],
+            "elapsed_sec": 261.91
+          }
+        },
+        "js_twin_a_vs_b": 0.163933,
+        "logodds_stats": {
+          "logodds_base_mean": 0.4237,
+          "logodds_twin_a_mean": 0.7807,
+          "logodds_twin_b_mean": 0.5357,
+          "logodds_shift_a_vs_base": 0.357,
+          "logodds_shift_b_vs_base": 0.112,
+          "logodds_delta_b_minus_a": -0.245,
+          "logodds_paired_t": -6.7037,
+          "logodds_paired_p": 7.061102509998788e-06,
+          "logodds_wilcoxon_p": 3.0517578125e-05
+        }
+      }
+    },
+    "2026": {
+      "ablation": {
+        "A_naive_self_training": {
+          "label": "A: Naive Self-Training",
+          "alive": false,
+          "death_reason": "kl_exceeded(2.0084>2.00)",
+          "death_cycle": 7,
+          "completed_cycles": 7,
+          "survived_cycles": 6,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 3.523954927921295,
+          "final_entropy_ratio": 0.5238523823036297,
+          "final_kl_base_cur": 2.0083545967936516,
+          "final_val_loss": 4.7692484855651855,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.714917868375778,
+              "entropy_ratio": 0.998203948197724,
+              "kl_base_cur": 0.0027128549409098923,
+              "val_loss": 4.138361036777496,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.7267612516880035,
+              "entropy_ratio": 0.9999645225210465,
+              "kl_base_cur": 0.03007190569769591,
+              "val_loss": 4.11723530292511,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.625742256641388,
+              "entropy_ratio": 0.9849475764205741,
+              "kl_base_cur": 0.10889973817393184,
+              "val_loss": 4.132352650165558,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 6.295309752225876,
+              "entropy_ratio": 0.9358272391378475,
+              "kl_base_cur": 0.3844666760414839,
+              "val_loss": 4.230744242668152,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 5.111205279827118,
+              "entropy_ratio": 0.7598045710135503,
+              "kl_base_cur": 1.1941323280334473,
+              "val_loss": 4.429823040962219,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 3.988792344927788,
+              "entropy_ratio": 0.5929526384826598,
+              "kl_base_cur": 1.7549337819218636,
+              "val_loss": 4.653942584991455,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 7,
+              "heartbeat": 84,
+              "entropy": 3.523954927921295,
+              "entropy_ratio": 0.5238523823036297,
+              "kl_base_cur": 2.0083545967936516,
+              "val_loss": 4.7692484855651855,
+              "alive": false,
+              "death_reason": "kl_exceeded(2.0084>2.00)"
+            }
+          ],
+          "elapsed_sec": 231.3
+        },
+        "B_neuromod_no_kl": {
+          "label": "B: Neuromod Only (No KL)",
+          "alive": false,
+          "death_reason": "kl_exceeded(5.8503>2.00)",
+          "death_cycle": 6,
+          "completed_cycles": 6,
+          "survived_cycles": 5,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 3.439331889152527,
+          "final_entropy_ratio": 0.5112727717911476,
+          "final_kl_base_cur": 5.850303441286087,
+          "final_val_loss": 5.70025360584259,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.757132321596146,
+              "entropy_ratio": 1.0044793241146852,
+              "kl_base_cur": 0.0025736872776178643,
+              "val_loss": 4.1373114585876465,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.861035972833633,
+              "entropy_ratio": 1.019925087850066,
+              "kl_base_cur": 0.016438902646768838,
+              "val_loss": 4.120668649673462,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.873644590377808,
+              "entropy_ratio": 1.0217994178211272,
+              "kl_base_cur": 0.14140538033097982,
+              "val_loss": 4.0880246758461,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 6.662652552127838,
+              "entropy_ratio": 0.9904344644817428,
+              "kl_base_cur": 0.4579297825694084,
+              "val_loss": 4.076260924339294,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 6.111407518386841,
+              "entropy_ratio": 0.9084893119287827,
+              "kl_base_cur": 1.0258643627166748,
+              "val_loss": 4.1898921728134155,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 3.439331889152527,
+              "entropy_ratio": 0.5112727717911476,
+              "kl_base_cur": 5.850303441286087,
+              "val_loss": 5.70025360584259,
+              "alive": false,
+              "death_reason": "kl_exceeded(5.8503>2.00)"
+            }
+          ],
+          "elapsed_sec": 188.72
+        },
+        "C_full_neuroplastic": {
+          "label": "C: Proposed Full (Dual KL)",
+          "alive": true,
+          "death_reason": null,
+          "death_cycle": null,
+          "completed_cycles": 8,
+          "survived_cycles": 8,
+          "initial_entropy": 6.726999908685684,
+          "final_entropy": 5.26124233007431,
+          "final_entropy_ratio": 0.7821082802871998,
+          "final_kl_base_cur": 1.8083231672644615,
+          "final_val_loss": 4.602490782737732,
+          "trajectory": [
+            {
+              "cycle": 0,
+              "heartbeat": 0,
+              "entropy": 6.726999908685684,
+              "entropy_ratio": 1.0,
+              "kl_base_cur": 0.0,
+              "val_loss": 4.145291388034821,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 1,
+              "heartbeat": 12,
+              "entropy": 6.759122967720032,
+              "entropy_ratio": 1.0047752429716659,
+              "kl_base_cur": 0.0025464624995947815,
+              "val_loss": 4.138446569442749,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 2,
+              "heartbeat": 24,
+              "entropy": 6.777803480625153,
+              "entropy_ratio": 1.0075521885876455,
+              "kl_base_cur": 0.011315562122035772,
+              "val_loss": 4.121480762958527,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 3,
+              "heartbeat": 36,
+              "entropy": 6.76057705283165,
+              "entropy_ratio": 1.0049913995245654,
+              "kl_base_cur": 0.06755152810364962,
+              "val_loss": 4.07095342874527,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 4,
+              "heartbeat": 48,
+              "entropy": 6.796411097049713,
+              "entropy_ratio": 1.010318297800838,
+              "kl_base_cur": 0.20649599563330412,
+              "val_loss": 4.080278038978577,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 5,
+              "heartbeat": 60,
+              "entropy": 6.811960399150848,
+              "entropy_ratio": 1.0126297742854828,
+              "kl_base_cur": 0.36210052110254765,
+              "val_loss": 4.158336699008942,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 6,
+              "heartbeat": 72,
+              "entropy": 6.676717132329941,
+              "entropy_ratio": 0.9925252301117442,
+              "kl_base_cur": 0.553142361342907,
+              "val_loss": 4.253453731536865,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 7,
+              "heartbeat": 84,
+              "entropy": 5.788159340620041,
+              "entropy_ratio": 0.8604369584049729,
+              "kl_base_cur": 1.382734902203083,
+              "val_loss": 4.49882435798645,
+              "alive": true,
+              "death_reason": null
+            },
+            {
+              "cycle": 8,
+              "heartbeat": 96,
+              "entropy": 5.26124233007431,
+              "entropy_ratio": 0.7821082802871998,
+              "kl_base_cur": 1.8083231672644615,
+              "val_loss": 4.602490782737732,
+              "alive": true,
+              "death_reason": null
+            }
+          ],
+          "elapsed_sec": 320.49
+        }
+      },
+      "twin": {
+        "twins": {
+          "twin_A": {
+            "env_mode": "A",
+            "alive": true,
+            "death_reason": null,
+            "completed_cycles": 8,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 5.275201469659805,
+            "final_entropy_ratio": 0.7841833716763749,
+            "final_kl_base_cur": 1.641230747103691,
+            "final_val_loss": 4.35719633102417,
+            "final_logodds_mean": 0.4521,
+            "weights_path": "runs/multi_seed/seed_2026/twin_A/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.754598438739777,
+                "entropy_ratio": 1.0041026505765904,
+                "kl_base_cur": 0.0024651065832586028,
+                "val_loss": 4.14108806848526,
+                "logodds_mean": 0.416,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.794661462306976,
+                "entropy_ratio": 1.0100582064129255,
+                "kl_base_cur": 0.027935556368902326,
+                "val_loss": 4.1119343638420105,
+                "logodds_mean": 0.4478,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 6.7541502714157104,
+                "entropy_ratio": 1.0040360284076963,
+                "kl_base_cur": 0.25518057215958834,
+                "val_loss": 4.102023720741272,
+                "logodds_mean": 0.4019,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 6.100272357463837,
+                "entropy_ratio": 0.9068340181761207,
+                "kl_base_cur": 0.6418645568192005,
+                "val_loss": 4.126203835010529,
+                "logodds_mean": 0.3699,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 5.5704421401023865,
+                "entropy_ratio": 0.8280722782395183,
+                "kl_base_cur": 0.9494098387658596,
+                "val_loss": 4.1807233691215515,
+                "logodds_mean": 0.3065,
+                "alive": true
+              },
+              {
+                "cycle": 6,
+                "heartbeat": 72,
+                "entropy": 5.086394280195236,
+                "entropy_ratio": 0.7561162998720795,
+                "kl_base_cur": 1.8035083189606667,
+                "val_loss": 4.302498519420624,
+                "logodds_mean": 0.4302,
+                "alive": true
+              },
+              {
+                "cycle": 7,
+                "heartbeat": 84,
+                "entropy": 5.46626016497612,
+                "entropy_ratio": 0.8125851403562919,
+                "kl_base_cur": 1.5383235663175583,
+                "val_loss": 4.311460077762604,
+                "logodds_mean": 0.3817,
+                "alive": true
+              },
+              {
+                "cycle": 8,
+                "heartbeat": 96,
+                "entropy": 5.275201469659805,
+                "entropy_ratio": 0.7841833716763749,
+                "kl_base_cur": 1.641230747103691,
+                "val_loss": 4.35719633102417,
+                "logodds_mean": 0.4521,
+                "alive": true
+              }
+            ],
+            "elapsed_sec": 290.97
+          },
+          "twin_B": {
+            "env_mode": "B",
+            "alive": false,
+            "death_reason": "kl_exceeded(2.1351>2.00)",
+            "completed_cycles": 6,
+            "initial_entropy": 6.726999908685684,
+            "final_entropy": 3.0524352490901947,
+            "final_entropy_ratio": 0.4537587766500471,
+            "final_kl_base_cur": 2.1350535824894905,
+            "final_val_loss": 4.326711893081665,
+            "final_logodds_mean": 0.8986,
+            "weights_path": "runs/multi_seed/seed_2026/twin_B/plastic_weights.pt",
+            "trajectory": [
+              {
+                "cycle": 0,
+                "heartbeat": 0,
+                "entropy": 6.726999908685684,
+                "entropy_ratio": 1.0,
+                "kl_base_cur": 0.0,
+                "val_loss": 4.145291388034821,
+                "logodds_mean": 0.4237,
+                "alive": true
+              },
+              {
+                "cycle": 1,
+                "heartbeat": 12,
+                "entropy": 6.686276137828827,
+                "entropy_ratio": 0.9939462209886051,
+                "kl_base_cur": 0.004066528737894259,
+                "val_loss": 4.142372012138367,
+                "logodds_mean": 0.4208,
+                "alive": true
+              },
+              {
+                "cycle": 2,
+                "heartbeat": 24,
+                "entropy": 6.629458725452423,
+                "entropy_ratio": 0.98550004689203,
+                "kl_base_cur": 0.05922901909798384,
+                "val_loss": 4.1366376876831055,
+                "logodds_mean": 0.4441,
+                "alive": true
+              },
+              {
+                "cycle": 3,
+                "heartbeat": 36,
+                "entropy": 6.460236191749573,
+                "entropy_ratio": 0.9603443257682114,
+                "kl_base_cur": 0.21012524794787169,
+                "val_loss": 4.12426221370697,
+                "logodds_mean": 0.4879,
+                "alive": true
+              },
+              {
+                "cycle": 4,
+                "heartbeat": 48,
+                "entropy": 6.168443202972412,
+                "entropy_ratio": 0.9169679332101548,
+                "kl_base_cur": 0.4059289451688528,
+                "val_loss": 4.156273305416107,
+                "logodds_mean": 0.6728,
+                "alive": true
+              },
+              {
+                "cycle": 5,
+                "heartbeat": 60,
+                "entropy": 4.7446222603321075,
+                "entropy_ratio": 0.7053102905807989,
+                "kl_base_cur": 1.3162422478199005,
+                "val_loss": 4.22468501329422,
+                "logodds_mean": 0.9719,
+                "alive": true
+              },
+              {
+                "cycle": 6,
+                "heartbeat": 72,
+                "entropy": 3.0524352490901947,
+                "entropy_ratio": 0.4537587766500471,
+                "kl_base_cur": 2.1350535824894905,
+                "val_loss": 4.326711893081665,
+                "logodds_mean": 0.8986,
+                "alive": false
+              }
+            ],
+            "elapsed_sec": 245.6
+          }
+        },
+        "js_twin_a_vs_b": 0.380867,
+        "logodds_stats": {
+          "logodds_base_mean": 0.4237,
+          "logodds_twin_a_mean": 0.4521,
+          "logodds_twin_b_mean": 0.8986,
+          "logodds_shift_a_vs_base": 0.0285,
+          "logodds_shift_b_vs_base": 0.4749,
+          "logodds_delta_b_minus_a": 0.4465,
+          "logodds_paired_t": 8.1645,
+          "logodds_paired_p": 6.695703726655946e-07,
+          "logodds_wilcoxon_p": 3.0517578125e-05
+        }
+      }
+    }
+  },
+  "total_elapsed_sec": 3348.02
+}

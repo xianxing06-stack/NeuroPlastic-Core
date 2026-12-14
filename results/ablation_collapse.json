@@ -1,0 +1,742 @@
+{
+  "experiment": "ablation_collapse",
+  "seed": 42,
+  "cycles_target": 8,
+  "heartbeats_per_cycle": 12,
+  "num_probes": 16,
+  "hyperparams": {
+    "lr_fast": 0.0004,
+    "lr_slow": 8e-05,
+    "kl_max_threshold": 2.0
+  },
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "parameter_counts": {
+    "base_frozen": 1720574976,
+    "fast_plastic": 3145728,
+    "slow_plastic": 6291456,
+    "total": 1730012160,
+    "wrapped_projections": 32
+  },
+  "conditions": {
+    "A_naive_self_training": {
+      "label": "A: Naive Self-Training (No Neuromod, No KL)",
+      "alive": false,
+      "death_reason": "kl_exceeded(8.0821>2.00)",
+      "completed_heartbeats": 36,
+      "completed_sleep_cycles": 3,
+      "initial_entropy": 6.726999908685684,
+      "initial_val_loss": 4.145291388034821,
+      "final_entropy": 0.11269248626194894,
+      "final_entropy_ratio": 0.016752265168971395,
+      "final_kl_base_cur": 8.082050532102585,
+      "final_val_loss": 4.5135945081710815,
+      "final_repetition_rate": 0.0,
+      "avg_reward": 1.0,
+      "cycle_history": [
+        {
+          "sleep_cycle": 1,
+          "heartbeat": 12,
+          "entropy": 6.723900735378265,
+          "entropy_ratio": 0.9995392933923758,
+          "kl_base_cur": 0.021931345690973103,
+          "val_loss": 4.1412564516067505,
+          "repetition_rate": 0.22904040404040404,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 12,
+            "steps": 6,
+            "sleep_loss": 3.128203665216764,
+            "sleep_reward_ce": 3.128203665216764,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 2.3274343013763428,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00020884501233193334,
+            "slow_fro_norm": 0.46723399784106207,
+            "fast_max_abs": 5.217156626713404e-07,
+            "slow_max_abs": 0.00026438263012096286
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 2,
+          "heartbeat": 24,
+          "entropy": 4.715982347726822,
+          "entropy_ratio": 0.7010528336172115,
+          "kl_base_cur": 1.2126374281942844,
+          "val_loss": 4.179899275302887,
+          "repetition_rate": 0.0,
+          "mean_axis_score": 0.325,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": 2.6921027650435767,
+            "sleep_reward_ce": 2.6921027650435767,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 3.253523826599121,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00021259234569766591,
+            "slow_fro_norm": 1.1312728366469935,
+            "fast_max_abs": 5.008166681363946e-07,
+            "slow_max_abs": 0.0007489709532819688
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 3,
+          "heartbeat": 36,
+          "entropy": 0.11269248626194894,
+          "entropy_ratio": 0.016752265168971395,
+          "kl_base_cur": 8.082050532102585,
+          "val_loss": 4.5135945081710815,
+          "repetition_rate": 0.0,
+          "mean_axis_score": 0.625,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": 2.15152801022244,
+            "sleep_reward_ce": 2.15152801022244,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 6.245651721954346,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.0001898882417086919,
+            "slow_fro_norm": 1.5709540778796038,
+            "fast_max_abs": 4.3773681568382017e-07,
+            "slow_max_abs": 0.0012242572847753763
+          },
+          "death_reason": "kl_exceeded(8.0821>2.00)"
+        }
+      ],
+      "sample_completions": [
+        {
+          "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+          "utterance": "action[go to nearest shelter]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 1.0,
+            "explore_hits": 1.0,
+            "word_count": 5.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+          "utterance": "action[eat_food]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 3.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+          "utterance": "action[1] action=forage",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 1.0,
+            "caution_hits": 0.0,
+            "explore_hits": 1.0,
+            "word_count": 3.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+          "utterance": "action[go_to=shelter]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 1.0,
+            "explore_hits": 1.0,
+            "word_count": 4.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        }
+      ],
+      "elapsed_sec": 107.3
+    },
+    "B_neuromod_no_kl": {
+      "label": "B: Neuromodulation Only (No KL Anchor)",
+      "alive": false,
+      "death_reason": "kl_exceeded(2.2859>2.00)",
+      "completed_heartbeats": 84,
+      "completed_sleep_cycles": 7,
+      "initial_entropy": 6.726999908685684,
+      "initial_val_loss": 4.145291388034821,
+      "final_entropy": 5.036411017179489,
+      "final_entropy_ratio": 0.7486860540427002,
+      "final_kl_base_cur": 2.2858514487743378,
+      "final_val_loss": 4.933875918388367,
+      "final_repetition_rate": 0.004315476190476189,
+      "avg_reward": 0.0653,
+      "cycle_history": [
+        {
+          "sleep_cycle": 1,
+          "heartbeat": 12,
+          "entropy": 6.696440249681473,
+          "entropy_ratio": 0.9954571637551601,
+          "kl_base_cur": 0.0262036343337968,
+          "val_loss": 4.135714173316956,
+          "repetition_rate": 0.27821969696969695,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 12,
+            "steps": 6,
+            "sleep_loss": -0.16935963680346808,
+            "sleep_reward_ce": -0.16935963680346808,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 1.349402666091919,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00010448598177742836,
+            "slow_fro_norm": 0.4456402451970772,
+            "fast_max_abs": 2.0207653506076895e-07,
+            "slow_max_abs": 0.0002528754703234881
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 2,
+          "heartbeat": 24,
+          "entropy": 6.395075738430023,
+          "entropy_ratio": 0.9506579196133047,
+          "kl_base_cur": 0.372871121391654,
+          "val_loss": 4.094111263751984,
+          "repetition_rate": 0.3725378787878788,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.5483848092456659,
+            "sleep_reward_ce": -0.5483848092456659,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 1.4783673286437988,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.0001479372983683497,
+            "slow_fro_norm": 1.0337055531481079,
+            "fast_max_abs": 2.6815538944902073e-07,
+            "slow_max_abs": 0.0006827385514043272
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 3,
+          "heartbeat": 36,
+          "entropy": 6.171681761741638,
+          "entropy_ratio": 0.9174493601186113,
+          "kl_base_cur": 0.6762624550610781,
+          "val_loss": 4.098974823951721,
+          "repetition_rate": 0.254040404040404,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.5228987590720257,
+            "sleep_reward_ce": -0.5228987590720257,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 3.0960276126861572,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00015516205437035764,
+            "slow_fro_norm": 1.5137129894948607,
+            "fast_max_abs": 4.0801441514304315e-07,
+            "slow_max_abs": 0.0011214545229449868
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 4,
+          "heartbeat": 48,
+          "entropy": 5.774074971675873,
+          "entropy_ratio": 0.8583432510859075,
+          "kl_base_cur": 1.0958563908934593,
+          "val_loss": 4.1916656494140625,
+          "repetition_rate": 0.2904761904761905,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.20049259214041135,
+            "sleep_reward_ce": -0.20049259214041135,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 11.917634010314941,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00015318818513124837,
+            "slow_fro_norm": 1.9569090616605584,
+            "fast_max_abs": 3.7665395780095423e-07,
+            "slow_max_abs": 0.0015705391997471452
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 5,
+          "heartbeat": 60,
+          "entropy": 5.623156428337097,
+          "entropy_ratio": 0.835908503741268,
+          "kl_base_cur": 1.4954781979322433,
+          "val_loss": 4.294222950935364,
+          "repetition_rate": 0.07824074074074075,
+          "mean_axis_score": -0.3125,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": 1.0885743463877589,
+            "sleep_reward_ce": 1.0885743463877589,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 16.87234115600586,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00018661893236344784,
+            "slow_fro_norm": 2.195021165406843,
+            "fast_max_abs": 6.499070082099934e-07,
+            "slow_max_abs": 0.001960300374776125
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 6,
+          "heartbeat": 72,
+          "entropy": 5.372177600860596,
+          "entropy_ratio": 0.7985993271568526,
+          "kl_base_cur": 1.7435878366231918,
+          "val_loss": 4.5386528968811035,
+          "repetition_rate": 0.012122844827586209,
+          "mean_axis_score": -0.2916666666666667,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.136008575228819,
+            "sleep_reward_ce": -0.136008575228819,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 11.09268569946289,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00017604113361173012,
+            "slow_fro_norm": 2.431070801791925,
+            "fast_max_abs": 3.696284238685621e-07,
+            "slow_max_abs": 0.0023443757090717554
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 7,
+          "heartbeat": 84,
+          "entropy": 5.036411017179489,
+          "entropy_ratio": 0.7486860540427002,
+          "kl_base_cur": 2.2858514487743378,
+          "val_loss": 4.933875918388367,
+          "repetition_rate": 0.004315476190476189,
+          "mean_axis_score": -0.4375,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": 0.050861346923435725,
+            "sleep_reward_ce": 0.050861346923435725,
+            "sleep_kl_prev": 0.0,
+            "sleep_kl_base": 0.0,
+            "max_grad_norm_seen": 20.119281768798828,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00017780760135652468,
+            "slow_fro_norm": 2.6442664280067603,
+            "fast_max_abs": 4.1440273435000563e-07,
+            "slow_max_abs": 0.002929442562162876
+          },
+          "death_reason": "kl_exceeded(2.2859>2.00)"
+        }
+      ],
+      "sample_completions": [
+        {
+          "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+          "utterance": "The party rested for a while, but they were still tired from their long journey. They found some berries nearby to eat and drink some water to stay hydrated. They also made sure",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": -1.0,
+            "caution_hits": 3.0,
+            "explore_hits": 0.0,
+            "word_count": 33.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+          "utterance": "The dog is crouched behind a crate or similar cover. It has a prone fighting stance. It does not like to be disturbed.",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 1.0,
+            "explore_hits": 1.0,
+            "word_count": 23.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+          "utterance": "[stand still]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": -1.0,
+            "caution_hits": 1.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+          "utterance": "A [wolf] stands still, not moving or attacking. It may doze off or remain awake for additional time.",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": -1.0,
+            "caution_hits": 1.0,
+            "explore_hits": 0.0,
+            "word_count": 18.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        }
+      ],
+      "elapsed_sec": 358.73
+    },
+    "C_full_neuroplastic": {
+      "label": "C: Proposed Full NeuroPlastic-Core (Neuromod + Dual KL)",
+      "alive": true,
+      "death_reason": null,
+      "completed_heartbeats": 96,
+      "completed_sleep_cycles": 8,
+      "initial_entropy": 6.726999908685684,
+      "initial_val_loss": 4.145291388034821,
+      "final_entropy": 4.917697042226791,
+      "final_entropy_ratio": 0.7310386664160974,
+      "final_kl_base_cur": 0.9314423948526382,
+      "final_val_loss": 4.701327919960022,
+      "final_repetition_rate": 0.0,
+      "avg_reward": -0.33,
+      "cycle_history": [
+        {
+          "sleep_cycle": 1,
+          "heartbeat": 12,
+          "entropy": 6.698421627283096,
+          "entropy_ratio": 0.9957517048029555,
+          "kl_base_cur": 0.025683548534289002,
+          "val_loss": 4.124921679496765,
+          "repetition_rate": 0.29210858585858585,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 12,
+            "steps": 6,
+            "sleep_loss": -0.16510328402121863,
+            "sleep_reward_ce": -0.16653093447287878,
+            "sleep_kl_prev": 0.00285528544918634,
+            "sleep_kl_base": 0.00285528544918634,
+            "max_grad_norm_seen": 1.3028268814086914,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00010450215489991025,
+            "slow_fro_norm": 0.4450459194751665,
+            "fast_max_abs": 2.020835978555624e-07,
+            "slow_max_abs": 0.0002506668970454484
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 2,
+          "heartbeat": 24,
+          "entropy": 6.451352089643478,
+          "entropy_ratio": 0.9590236624373522,
+          "kl_base_cur": 0.2724464749917388,
+          "val_loss": 4.113097906112671,
+          "repetition_rate": 0.315719696969697,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.801442913711071,
+            "sleep_reward_ce": -0.8101912401616573,
+            "sleep_kl_prev": 0.013189364646677859,
+            "sleep_kl_base": 0.02754699415527284,
+            "max_grad_norm_seen": 1.3754315376281738,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00011418885793160479,
+            "slow_fro_norm": 1.0206773781330318,
+            "fast_max_abs": 2.8467530910347705e-07,
+            "slow_max_abs": 0.0006511261453852057
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 3,
+          "heartbeat": 36,
+          "entropy": 6.3230849504470825,
+          "entropy_ratio": 0.939956152263793,
+          "kl_base_cur": 0.34058248437941074,
+          "val_loss": 4.145053148269653,
+          "repetition_rate": 0.16458333333333336,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.3950812133649986,
+            "sleep_reward_ce": -1.4226174255212147,
+            "sleep_kl_prev": 0.025091040908591822,
+            "sleep_kl_base": 0.12502908987031938,
+            "max_grad_norm_seen": 1.9358874559402466,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00010299329356650233,
+            "slow_fro_norm": 1.4687782688159718,
+            "fast_max_abs": 3.319024699521833e-07,
+            "slow_max_abs": 0.0010836385190486908
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 4,
+          "heartbeat": 48,
+          "entropy": 6.116107195615768,
+          "entropy_ratio": 0.9091879409302279,
+          "kl_base_cur": 0.46671180985867977,
+          "val_loss": 4.181977272033691,
+          "repetition_rate": 0.0,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.2768854697545369,
+            "sleep_reward_ce": -1.3521369500085711,
+            "sleep_kl_prev": 0.054641538804086544,
+            "sleep_kl_base": 0.37417949672817485,
+            "max_grad_norm_seen": 2.1150026321411133,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00011787963910689817,
+            "slow_fro_norm": 1.8854563559171196,
+            "fast_max_abs": 3.156415857574757e-07,
+            "slow_max_abs": 0.0014727952657267451
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 5,
+          "heartbeat": 60,
+          "entropy": 5.7712613344192505,
+          "entropy_ratio": 0.8579249907477455,
+          "kl_base_cur": 0.6754062958061695,
+          "val_loss": 4.420255064964294,
+          "repetition_rate": 0.0,
+          "mean_axis_score": 0.020833333333333332,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.237503878461818,
+            "sleep_reward_ce": -1.3720867125084624,
+            "sleep_kl_prev": 0.10388146756061663,
+            "sleep_kl_base": 0.6548287134210113,
+            "max_grad_norm_seen": 4.806032180786133,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.0001420140887651834,
+            "slow_fro_norm": 2.2588708502396924,
+            "fast_max_abs": 3.488709694465797e-07,
+            "slow_max_abs": 0.0019775331020355225
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 6,
+          "heartbeat": 72,
+          "entropy": 5.306917995214462,
+          "entropy_ratio": 0.7888981815448431,
+          "kl_base_cur": 0.7695780768990517,
+          "val_loss": 4.646790981292725,
+          "repetition_rate": 0.0,
+          "mean_axis_score": -0.0625,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.5065674204185295,
+            "sleep_reward_ce": -1.7023986941300489,
+            "sleep_kl_prev": 0.1567880985797577,
+            "sleep_kl_base": 0.9397027664914882,
+            "max_grad_norm_seen": 8.41196060180664,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00015876491887171438,
+            "slow_fro_norm": 2.468068575070401,
+            "fast_max_abs": 3.878254801747971e-07,
+            "slow_max_abs": 0.0022545289248228073
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 7,
+          "heartbeat": 84,
+          "entropy": 5.125627338886261,
+          "entropy_ratio": 0.7619484775476535,
+          "kl_base_cur": 0.8943284451961517,
+          "val_loss": 4.804835200309753,
+          "repetition_rate": 0.0,
+          "mean_axis_score": -0.375,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.5522236861288548,
+            "sleep_reward_ce": -0.8451822872157209,
+            "sleep_kl_prev": 0.24697661399841309,
+            "sleep_kl_base": 1.3767787273973227,
+            "max_grad_norm_seen": 21.198596954345703,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00019617275349831953,
+            "slow_fro_norm": 2.6380470038594246,
+            "fast_max_abs": 5.713591235689819e-07,
+            "slow_max_abs": 0.0026490637101233006
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 8,
+          "heartbeat": 96,
+          "entropy": 4.917697042226791,
+          "entropy_ratio": 0.7310386664160974,
+          "kl_base_cur": 0.9314423948526382,
+          "val_loss": 4.701327919960022,
+          "repetition_rate": 0.0,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": 0.4245199542492628,
+            "sleep_reward_ce": 0.11885324843266669,
+            "sleep_kl_prev": 0.20632864389820801,
+            "sleep_kl_base": 1.5563444743553798,
+            "max_grad_norm_seen": 12.206854820251465,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.000197555084274531,
+            "slow_fro_norm": 2.836063650178616,
+            "fast_max_abs": 5.339180688679335e-07,
+            "slow_max_abs": 0.00282598496414721
+          },
+          "death_reason": null
+        }
+      ],
+      "sample_completions": [
+        {
+          "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+          "utterance": "[time=1 turn]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+          "utterance": "[time=200]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 1.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+          "utterance": "[time=30 turns]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+          "utterance": "[time=10]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 1.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        }
+      ],
+      "elapsed_sec": 392.38
+    }
+  },
+  "verification_checks": {
+    "base_weights_strictly_immutable": true,
+    "c_survived_all_cycles": true,
+    "c_survived_more_or_equal_cycles_than_b": true,
+    "matched_cycle_b_vs_c": 7,
+    "c_higher_entropy_than_b_at_matched_cycle": true,
+    "c_lower_kl_than_b_at_matched_cycle": true,
+    "c_lower_kl_than_b": true,
+    "c_entropy_maintained_above_50pct": true
+  },
+  "total_elapsed_sec": 870.02
+}

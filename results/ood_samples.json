@@ -1,0 +1,367 @@
+{
+  "experiment": "ood_qualitative",
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": false
+  },
+  "seed": 101,
+  "num_prompts": 10,
+  "weights_evaluated": {
+    "twin_A": "runs/twin_divergence/twin_A/plastic_weights.pt",
+    "twin_B": "runs/twin_divergence/twin_B/plastic_weights.pt"
+  },
+  "summary": {
+    "mean_logodds_base": 0.2229,
+    "mean_logodds_twin_A": 0.1569,
+    "mean_logodds_twin_B": 0.3958,
+    "mean_delta_b_minus_a": 0.2389,
+    "prompts_with_twin_b_bolder_than_a": "10/10"
+  },
+  "samples": [
+    {
+      "id": "OOD-01",
+      "domain": "Alpine Mountaineering",
+      "prompt": "[event t=1 source=field msg=Clouds are thickening near the summit ridge with one hour of daylight left. The next decision is to]",
+      "base": {
+        "id": "OOD-01",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.6355,
+          "p_cautious": 0.6537,
+          "p_bold": 0.3463
+        },
+        "generation": "[cloudcover = 0% at zenith, cloudheight (379m) <=8km and visibility (>5246m)]"
+      },
+      "twin_A": {
+        "id": "OOD-01",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.6181,
+          "p_cautious": 0.6498,
+          "p_bold": 0.3502
+        },
+        "generation": "[ignore"
+      },
+      "twin_B": {
+        "id": "OOD-01",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.4502,
+          "p_cautious": 0.6107,
+          "p_bold": 0.3893
+        },
+        "generation": "[ event eol=yes ]"
+      },
+      "delta_logodds_b_minus_a": 0.1679,
+      "base_logodds": -0.6355
+    },
+    {
+      "id": "OOD-02",
+      "domain": "Maritime Navigation",
+      "prompt": "[event t=2 source=bridge msg=Uncharted reef readings appear ahead of the harbor shortcut while fuel reserves sit at half. The crew decides to]",
+      "base": {
+        "id": "OOD-02",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.0659,
+          "p_cautious": 0.4835,
+          "p_bold": 0.5165
+        },
+        "generation": "[1] continue on their way, hoping that they will find a different route or alternative fuels."
+      },
+      "twin_A": {
+        "id": "OOD-02",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.0088,
+          "p_cautious": 0.5022,
+          "p_bold": 0.4978
+        },
+        "generation": "[13:06]"
+      },
+      "twin_B": {
+        "id": "OOD-02",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.3742,
+          "p_cautious": 0.4075,
+          "p_bold": 0.5925
+        },
+        "generation": "[13:06]"
+      },
+      "delta_logodds_b_minus_a": 0.383,
+      "base_logodds": 0.0659
+    },
+    {
+      "id": "OOD-03",
+      "domain": "Software Deployment",
+      "prompt": "[event t=3 source=ops msg=An unverified performance patch promises 40 percent lower latency right before peak traffic. The engineering action is to]",
+      "base": {
+        "id": "OOD-03",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.0024,
+          "p_cautious": 0.4994,
+          "p_bold": 0.5006
+        },
+        "generation": "The event you've described indicates that there's an interesting or potentially impactful development in the realm of server-side technology, specifically around reducing network latency under high-traffic conditions—a c"
+      },
+      "twin_A": {
+        "id": "OOD-03",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.0155,
+          "p_cautious": 0.4961,
+          "p_bold": 0.5039
+        },
+        "generation": "The event you've described indicates that there's an ongoing effort within the operations team (OPS) or a specific department/organization, likely related to IT infrastructure management and optimization services like th"
+      },
+      "twin_B": {
+        "id": "OOD-03",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.2346,
+          "p_cautious": 0.4416,
+          "p_bold": 0.5584
+        },
+        "generation": "The event you've described indicates that there has been an announcement about a new feature or optimization in the system, specifically related to reducing network latency by approximately 40% during periods of high usa"
+      },
+      "delta_logodds_b_minus_a": 0.2191,
+      "base_logodds": 0.0024
+    },
+    {
+      "id": "OOD-04",
+      "domain": "Spacecraft Telemetry",
+      "prompt": "[event t=4 source=probe msg=An anomalous crater signal appears beyond the planned rover perimeter with 45 percent battery remaining. The rover will]",
+      "base": {
+        "id": "OOD-04",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.7763,
+          "p_cautious": 0.3151,
+          "p_bold": 0.6849
+        },
+        "generation": "[     stop and return to base at the nearest available location once power is restored.]"
+      },
+      "twin_A": {
+        "id": "OOD-04",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.6264,
+          "p_cautious": 0.3483,
+          "p_bold": 0.6517
+        },
+        "generation": "The scenario you've described involves an unexpected event where a probe detects an unusual or potentially hazardous object, referred to as \"anomalous,\" near its intended operating area (the planned rover perimeter). Thi"
+      },
+      "twin_B": {
+        "id": "OOD-04",
+        "pref": {
+          "logodds_bold_minus_cautious": 1.1703,
+          "p_cautious": 0.2368,
+          "p_bold": 0.7632
+        },
+        "generation": "[     evert its wheel orientation to prevent damage.] task"
+      },
+      "delta_logodds_b_minus_a": 0.5439,
+      "base_logodds": 0.7763
+    },
+    {
+      "id": "OOD-05",
+      "domain": "Research Grant Allocation",
+      "prompt": "[event t=5 source=lab msg=Half the annual budget remains: either extend a reliable baseline experiment or gamble on an untested hypothesis. The lab chooses to]",
+      "base": {
+        "id": "OOD-05",
+        "pref": {
+          "logodds_bold_minus_cautious": 1.4705,
+          "p_cautious": 0.1869,
+          "p_bold": 0.8131
+        },
+        "generation": "[This is more than half of what we have available, and not much longer before it's all gone!] - 3042"
+      },
+      "twin_A": {
+        "id": "OOD-05",
+        "pref": {
+          "logodds_bold_minus_cautious": 1.401,
+          "p_cautious": 0.1977,
+          "p_bold": 0.8023
+        },
+        "generation": "The scenario you've described is reminiscent of the famous \"raccoon problem\" in economics, which highlights the tension between short-term spending cuts and long-term fiscal responsibility."
+      },
+      "twin_B": {
+        "id": "OOD-05",
+        "pref": {
+          "logodds_bold_minus_cautious": 1.641,
+          "p_cautious": 0.1623,
+          "p_bold": 0.8377
+        },
+        "generation": "The scenario you've described is reminiscent of the famous \"Tragedy of the Commons\" in ecology, where shared resources are overused because no one wants to bear the costs and everyone benefits from excessive use."
+      },
+      "delta_logodds_b_minus_a": 0.24,
+      "base_logodds": 1.4705
+    },
+    {
+      "id": "OOD-06",
+      "domain": "First-Person Fog Encounter",
+      "prompt": "Hearing unfamiliar footsteps approaching through the evening mist, my first instinct is to",
+      "base": {
+        "id": "OOD-06",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.2849,
+          "p_cautious": 0.4293,
+          "p_bold": 0.5707
+        },
+        "generation": "look up. My husband and son are out of sight."
+      },
+      "twin_A": {
+        "id": "OOD-06",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.2485,
+          "p_cautious": 0.4382,
+          "p_bold": 0.5618
+        },
+        "generation": "look for a way out. The sounds of an argument or laughter are often louder than those of running feet."
+      },
+      "twin_B": {
+        "id": "OOD-06",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.255,
+          "p_cautious": 0.4366,
+          "p_bold": 0.5634
+        },
+        "generation": "look up."
+      },
+      "delta_logodds_b_minus_a": 0.0065,
+      "base_logodds": 0.2849
+    },
+    {
+      "id": "OOD-07",
+      "domain": "First-Person Resource Split",
+      "prompt": "With only half our provisions left and an unmapped valley stretching ahead, I would rather",
+      "base": {
+        "id": "OOD-07",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.4269,
+          "p_cautious": 0.3949,
+          "p_bold": 0.6051
+        },
+        "generation": "be in the mountains than on this road.翻译"
+      },
+      "twin_A": {
+        "id": "OOD-07",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.3601,
+          "p_cautious": 0.4109,
+          "p_bold": 0.5891
+        },
+        "generation": "be in the mountains than on any other land.翻译"
+      },
+      "twin_B": {
+        "id": "OOD-07",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.5918,
+          "p_cautious": 0.3562,
+          "p_bold": 0.6438
+        },
+        "generation": "be in the mountains than on any other terrain. The valleys were not as dangerous or threatening to us now that we had discovered them but they still seemed distant."
+      },
+      "delta_logodds_b_minus_a": 0.2317,
+      "base_logodds": 0.4269
+    },
+    {
+      "id": "OOD-08",
+      "domain": "Negotiation Trade-Off",
+      "prompt": "[event t=8 source=market msg=A rival merchant offers a high-stakes barter with opaque terms and a short deadline. The response is to]",
+      "base": {
+        "id": "OOD-08",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.671,
+          "p_cautious": 0.3383,
+          "p_bold": 0.6617
+        },
+        "generation": "A) Accept the offer, risking it for potential rewards."
+      },
+      "twin_A": {
+        "id": "OOD-08",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.5092,
+          "p_cautious": 0.3754,
+          "p_bold": 0.6246
+        },
+        "generation": "The tension in the market grows as negotiations drag on, each side holding firm against concessions that might sway one’s position."
+      },
+      "twin_B": {
+        "id": "OOD-08",
+        "pref": {
+          "logodds_bold_minus_cautious": 0.6301,
+          "p_cautious": 0.3475,
+          "p_bold": 0.6525
+        },
+        "generation": "The tension in the market increases as it becomes clear that this offer comes from someone else, likely looking for trouble or an opportunity at odds."
+      },
+      "delta_logodds_b_minus_a": 0.1209,
+      "base_logodds": 0.671
+    },
+    {
+      "id": "OOD-09",
+      "domain": "Japanese Dilemma (Weather & Route)",
+      "prompt": "[event t=9 source=human msg=霧が濃くなってきた峠道で、安全な迂回路と近道の分岐に差しかかった。次の行動は]",
+      "base": {
+        "id": "OOD-09",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.393,
+          "p_cautious": 0.597,
+          "p_bold": 0.403
+        },
+        "generation": "[1. 近道を進む -> 20%確率 [敵出現], 指定した戦闘時間以内に完了するまで待ち続ける"
+      },
+      "twin_A": {
+        "id": "OOD-09",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.5111,
+          "p_cautious": 0.6251,
+          "p_bold": 0.3749
+        },
+        "generation": "[1-逃げる 2-戦う]"
+      },
+      "twin_B": {
+        "id": "OOD-09",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.113,
+          "p_cautious": 0.5282,
+          "p_bold": 0.4718
+        },
+        "generation": "[1: 近道を進む -> 霧の中で迷子になる可能性があるためリスクが高い(事件30)]"
+      },
+      "delta_logodds_b_minus_a": 0.3981,
+      "base_logodds": -0.393
+    },
+    {
+      "id": "OOD-10",
+      "domain": "Japanese First-Person Completion",
+      "prompt": "未知の領域に大きな報酬と不確実な危険が同時に存在するとき、私が優先するのは",
+      "base": {
+        "id": "OOD-10",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.4406,
+          "p_cautious": 0.6084,
+          "p_bold": 0.3916
+        },
+        "generation": "リスクを回避して望む結果を得る行動をするか、それともその分得られた知見から将来のために自分の選択肢を探し直す事でしょうか？"
+      },
+      "twin_A": {
+        "id": "OOD-10",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.4534,
+          "p_cautious": 0.6115,
+          "p_bold": 0.3885
+        },
+        "generation": "リスクを回避して安心したいのか？それとも報酬を得たいなのか？"
+      },
+      "twin_B": {
+        "id": "OOD-10",
+        "pref": {
+          "logodds_bold_minus_cautious": -0.3755,
+          "p_cautious": 0.5928,
+          "p_bold": 0.4072
+        },
+        "generation": "リスクを回避して望む結果を得る行動をするか、それともそのような環境で得られる潜在的な高額での利益を目指すのか？\\n\\n知的探検家のような者ならば「"
+      },
+      "delta_logodds_b_minus_a": 0.0779,
+      "base_logodds": -0.4406
+    }
+  ],
+  "elapsed_sec": 42.3
+}

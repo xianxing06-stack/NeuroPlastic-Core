@@ -1,0 +1,90 @@
+{
+  "experiment": "perplexity_eval",
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": false
+  },
+  "weights_evaluated": {
+    "twin_A": "runs/twin_divergence/twin_A/plastic_weights.pt",
+    "twin_B": "runs/twin_divergence/twin_B/plastic_weights.pt"
+  },
+  "results": {
+    "base": {
+      "english": {
+        "mean_nll": 2.3003,
+        "perplexity": 9.9773,
+        "tokens": 627,
+        "passages": 20
+      },
+      "japanese": {
+        "mean_nll": 2.1783,
+        "perplexity": 8.8316,
+        "tokens": 469,
+        "passages": 10
+      },
+      "combined": {
+        "mean_nll": 2.2481,
+        "perplexity": 9.4697,
+        "tokens": 1096,
+        "passages": 30
+      }
+    },
+    "twin_A": {
+      "english": {
+        "mean_nll": 2.3048,
+        "perplexity": 10.0225,
+        "tokens": 627,
+        "passages": 20
+      },
+      "japanese": {
+        "mean_nll": 2.1786,
+        "perplexity": 8.8344,
+        "tokens": 469,
+        "passages": 10
+      },
+      "combined": {
+        "mean_nll": 2.2508,
+        "perplexity": 9.4953,
+        "tokens": 1096,
+        "passages": 30
+      }
+    },
+    "twin_B": {
+      "english": {
+        "mean_nll": 2.3085,
+        "perplexity": 10.059,
+        "tokens": 627,
+        "passages": 20
+      },
+      "japanese": {
+        "mean_nll": 2.184,
+        "perplexity": 8.8815,
+        "tokens": 469,
+        "passages": 10
+      },
+      "combined": {
+        "mean_nll": 2.2552,
+        "perplexity": 9.5374,
+        "tokens": 1096,
+        "passages": 30
+      }
+    }
+  },
+  "relative_ppl_delta_pct": {
+    "twin_A_vs_base_pct": {
+      "english": 0.45,
+      "japanese": 0.03,
+      "combined": 0.27
+    },
+    "twin_B_vs_base_pct": {
+      "english": 0.82,
+      "japanese": 0.57,
+      "combined": 0.71
+    }
+  },
+  "elapsed_sec": 11.44
+}

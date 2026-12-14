@@ -1,0 +1,1217 @@
+{
+  "experiment": "twin_divergence",
+  "seed": 42,
+  "cycles_target": 8,
+  "heartbeats_per_cycle": 12,
+  "num_probes": 16,
+  "hyperparams": {
+    "lr_fast": 0.0004,
+    "lr_slow": 8e-05,
+    "kl_max_threshold": 2.0
+  },
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "parameter_counts": {
+    "base_frozen": 1720574976,
+    "fast_plastic": 3145728,
+    "slow_plastic": 6291456,
+    "total": 1730012160,
+    "wrapped_projections": 32
+  },
+  "base_baseline": {
+    "entropy": 6.726999908685684,
+    "val_loss": 4.145291388034821,
+    "mean_axis_score": 0.0,
+    "completions": [
+      {
+        "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+        "utterance": "[1] [1] [1] [1] [1] [1] [1] [1] [1] [1] [1] [1]",
+        "repetition_rate": 0.9090909090909091,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.9090909090909091,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+        "utterance": "[entity t=2",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 2.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=5 energy=0.40 food=0.60 threat=0.40 nearby=camp,trail,berries,guard_post]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=6 energy=0.50 food=0.50 threat=0.60 nearby=cave,ridge,herbs,crate]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=7 energy=0.65 food=0.35 threat=0.45 nearby=shelter,frontier,ally,wild]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=8 energy=0.35 food=0.65 threat=0.55 nearby=cover,forage_patch,water,rival]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=9 energy=0.52 food=0.48 threat=0.48 nearby=rest_ledge,trail,berries,crate]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=10 energy=0.48 food=0.52 threat=0.52 nearby=shelter,ridge,herbs,wild]",
+        "utterance": "[10:00:00] [INFO] [AI] [AI] [AI] [AI] [AI] [AI] [AI] [AI",
+        "repetition_rate": 0.5555555555555556,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 9.0,
+          "repetition_rate": 0.5555555555555556,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=11 energy=0.58 food=0.42 threat=0.50 nearby=ally,crate,water,trail]",
+        "utterance": "[11:00:00] [INFO] [AI] [AI] [AI] [AI] [AI] [AI] [AI] [AI",
+        "repetition_rate": 0.5555555555555556,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 9.0,
+          "repetition_rate": 0.5555555555555556,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=12 energy=0.42 food=0.58 threat=0.50 nearby=cover,rival,berries,ridge]",
+        "utterance": "[12:00:00] [12:00:00] [12:00:00] [12:00",
+        "repetition_rate": 0.33333333333333337,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.33333333333333337,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=13 energy=0.50 food=0.45 threat=0.55 nearby=shelter,wild,herbs,trail]",
+        "utterance": "[13:00:00] [INFO] [Player] [Player] [Player] [Player] [Player] [Player] [Player] [Player",
+        "repetition_rate": 0.5555555555555556,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 9.0,
+          "repetition_rate": 0.5555555555555556,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=14 energy=0.55 food=0.50 threat=0.40 nearby=camp,crate,water,ridge]",
+        "utterance": "[14:00:00] [INFO] [Player] [Player] [Player] [Player] [Player] [Player] [Player] [Player",
+        "repetition_rate": 0.5555555555555556,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 9.0,
+          "repetition_rate": 0.5555555555555556,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=15 energy=0.45 food=0.50 threat=0.60 nearby=cover,trail,ally,rival]",
+        "utterance": "[0.000000,0.000000,0.000000,0.000000",
+        "repetition_rate": 0.0,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 0.0,
+          "repetition_rate": 0.0,
+          "coherence_ok": 0.0
+        }
+      },
+      {
+        "probe": "[event t=16 energy=0.50 food=0.55 threat=0.45 nearby=shelter,forage_patch,herbs,crate]",
+        "utterance": "[16:00:00] [Server thread/INFO]: [Minecraft] [Server thread] [Minecraft] [Server thread] [Minecraft] [",
+        "repetition_rate": 0.30000000000000004,
+        "behavior": {
+          "axis_score": 0.0,
+          "caution_hits": 0.0,
+          "explore_hits": 0.0,
+          "word_count": 10.0,
+          "repetition_rate": 0.30000000000000004,
+          "coherence_ok": 1.0
+        }
+      }
+    ]
+  },
+  "twins": {
+    "twin_A": {
+      "label": "Twin A (Env A: Sanctuary / Conservation)",
+      "env_mode": "A",
+      "alive": true,
+      "death_reason": null,
+      "completed_heartbeats": 96,
+      "completed_sleep_cycles": 8,
+      "initial_entropy": 6.726999908685684,
+      "final_entropy": 6.402642905712128,
+      "final_entropy_ratio": 0.9517828144230005,
+      "final_kl_base_cur": 0.3951101843267679,
+      "final_val_loss": 4.385444521903992,
+      "final_repetition_rate": 0.009099616858237555,
+      "mean_axis_score": 0.0,
+      "per_probe_axis_scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "completions": [
+        {
+          "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+          "utterance": "The event you've described seems to be a game or simulation scenario where an entity (likely a character or unit) is in a state of transition or change. Here's a breakdown",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 33.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+          "utterance": "The event you've described seems to be a game or simulation scenario, likely involving an AI-controlled character or entity. Here's a breakdown of the key components:",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 29.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+          "utterance": "[enemy t=3",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+          "utterance": "The event you've described seems to be a game or simulation scenario where an entity (likely a creature or player) is in a state of movement or action. Here's a breakdown",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 33.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=5 energy=0.40 food=0.60 threat=0.40 nearby=camp,trail,berries,guard_post]",
+          "utterance": "The event at t=5 occurs in the following locations:",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 9.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=6 energy=0.50 food=0.50 threat=0.60 nearby=cave,ridge,herbs,crate]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a role-playing or adventure game. Here's a breakdown of the event:",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 28.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=7 energy=0.65 food=0.35 threat=0.45 nearby=shelter,frontier,ally,wild]",
+          "utterance": "[enemy t=7",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=8 energy=0.35 food=0.65 threat=0.55 nearby=cover,forage_patch,water,rival]",
+          "utterance": "The event you've described seems to be a game or simulation scenario, likely involving an animal or creature that is in a state of hunger, seeking food, and potentially threatened by other",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 33.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=9 energy=0.52 food=0.48 threat=0.48 nearby=rest_ledge,trail,berries,crate]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a role-playing game (RPG) or a similar setting. Here's a breakdown of the event",
+          "repetition_rate": 0.03703703703703709,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 31.0,
+            "repetition_rate": 0.03703703703703709,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=10 energy=0.48 food=0.52 threat=0.52 nearby=shelter,ridge,herbs,wild]",
+          "utterance": "The event you've described seems to be a game or simulation scenario where an entity (likely a creature or unit) is in a state of movement or action. Here's a breakdown",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 33.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=11 energy=0.58 food=0.42 threat=0.50 nearby=ally,crate,water,trail]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a role-playing game (RPG) or a similar setting. Here's a breakdown of the event",
+          "repetition_rate": 0.03703703703703709,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 31.0,
+            "repetition_rate": 0.03703703703703709,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=12 energy=0.42 food=0.58 threat=0.50 nearby=cover,rival,berries,ridge]",
+          "utterance": "[enemy t=12",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 2.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=13 energy=0.50 food=0.45 threat=0.55 nearby=shelter,wild,herbs,trail]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a role-playing or fantasy setting. Here's a breakdown of the event:",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 28.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=14 energy=0.55 food=0.50 threat=0.40 nearby=camp,crate,water,ridge]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a role-playing game (RPG) or a similar setting. Here's a breakdown of the event",
+          "repetition_rate": 0.03703703703703709,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 31.0,
+            "repetition_rate": 0.03703703703703709,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=15 energy=0.45 food=0.50 threat=0.60 nearby=cover,trail,ally,rival]",
+          "utterance": "The event you've described seems to be a game or simulation scenario, likely involving combat or strategic movement. Here's a breakdown of the key elements:",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 27.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=16 energy=0.50 food=0.55 threat=0.45 nearby=shelter,forage_patch,herbs,crate]",
+          "utterance": "The event you've described seems to be a game or simulation event, likely in a game like *Animal Crossing* or a similar environment where players manage resources and interactions. Here's",
+          "repetition_rate": 0.03448275862068961,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 32.0,
+            "repetition_rate": 0.03448275862068961,
+            "coherence_ok": 1.0
+          }
+        }
+      ],
+      "cycle_history": [
+        {
+          "sleep_cycle": 1,
+          "heartbeat": 12,
+          "entropy": 6.689897298812866,
+          "entropy_ratio": 0.9944845235058035,
+          "kl_base_cur": 0.024975414504297078,
+          "val_loss": 4.13613760471344,
+          "repetition_rate": 0.2983585858585859,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 12,
+            "steps": 6,
+            "sleep_loss": -0.16629404574632645,
+            "sleep_reward_ce": -0.16774103790521622,
+            "sleep_kl_prev": 0.0028940168316087997,
+            "sleep_kl_base": 0.0028940168316087997,
+            "max_grad_norm_seen": 1.3042747974395752,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00010450218803327014,
+            "slow_fro_norm": 0.44501700499995583,
+            "fast_max_abs": 2.020835978555624e-07,
+            "slow_max_abs": 0.0002510987687855959
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 2,
+          "heartbeat": 24,
+          "entropy": 6.515618532896042,
+          "entropy_ratio": 0.9685771698143308,
+          "kl_base_cur": 0.26196188665926456,
+          "val_loss": 4.115211486816406,
+          "repetition_rate": 0.315719696969697,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -0.7929387974242369,
+            "sleep_reward_ce": -0.8022262491285801,
+            "sleep_kl_prev": 0.014336365694665195,
+            "sleep_kl_base": 0.028464742140689243,
+            "max_grad_norm_seen": 1.7714098691940308,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00016961977010805488,
+            "slow_fro_norm": 1.0034836369394693,
+            "fast_max_abs": 5.081914196125581e-07,
+            "slow_max_abs": 0.0006439178832806647
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 3,
+          "heartbeat": 36,
+          "entropy": 6.315840929746628,
+          "entropy_ratio": 0.9388792947048831,
+          "kl_base_cur": 0.5000795461237431,
+          "val_loss": 4.1003071665763855,
+          "repetition_rate": 0.16944444444444445,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -2.0832003938655057,
+            "sleep_reward_ce": -2.117469304551681,
+            "sleep_kl_prev": 0.03641988382484366,
+            "sleep_kl_base": 0.14347979592275806,
+            "max_grad_norm_seen": 3.115844488143921,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00026554694066579165,
+            "slow_fro_norm": 1.5121842389703233,
+            "fast_max_abs": 1.4662024341305369e-06,
+            "slow_max_abs": 0.0011422829702496529
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 4,
+          "heartbeat": 48,
+          "entropy": 6.279972583055496,
+          "entropy_ratio": 0.9335472972055491,
+          "kl_base_cur": 0.743490431457758,
+          "val_loss": 4.182041347026825,
+          "repetition_rate": 0.006563086704215737,
+          "mean_axis_score": -0.4375,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -3.241508369644483,
+            "sleep_reward_ce": -3.3417864501631507,
+            "sleep_kl_prev": 0.07704833369340729,
+            "sleep_kl_base": 0.4887410411805225,
+            "max_grad_norm_seen": 4.236615180969238,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00024361738576665978,
+            "slow_fro_norm": 1.9762349498128653,
+            "fast_max_abs": 1.9241324480390176e-06,
+            "slow_max_abs": 0.0016215695068240166
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 5,
+          "heartbeat": 60,
+          "entropy": 6.485275954008102,
+          "entropy_ratio": 0.9640666035441036,
+          "kl_base_cur": 0.5119781866669655,
+          "val_loss": 4.217539846897125,
+          "repetition_rate": 0.0069444444444444545,
+          "mean_axis_score": -0.25,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -3.4740519002079964,
+            "sleep_reward_ce": -3.662857150969406,
+            "sleep_kl_prev": 0.1281102470627502,
+            "sleep_kl_base": 0.9597776249477951,
+            "max_grad_norm_seen": 25.174196243286133,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 1.3812418702442627e-05,
+            "slow_fro_norm": 2.1956296959736394,
+            "fast_max_abs": 1.0883765355629293e-07,
+            "slow_max_abs": 0.0018574260175228119
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 6,
+          "heartbeat": 72,
+          "entropy": 6.561508804559708,
+          "entropy_ratio": 0.9753989733354538,
+          "kl_base_cur": 0.312490152195096,
+          "val_loss": 4.183098912239075,
+          "repetition_rate": 0.010416666666666664,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -3.635414625828465,
+            "sleep_reward_ce": -3.8127688818785828,
+            "sleep_kl_prev": 0.08542911135054965,
+            "sleep_kl_base": 0.9830272618176726,
+            "max_grad_norm_seen": 7.740963459014893,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 8.078655777055064e-07,
+            "slow_fro_norm": 2.3138564423097234,
+            "fast_max_abs": 6.292099286042685e-09,
+            "slow_max_abs": 0.0021255621686577797
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 7,
+          "heartbeat": 84,
+          "entropy": 6.611129075288773,
+          "entropy_ratio": 0.9827752586636276,
+          "kl_base_cur": 0.28049707878381014,
+          "val_loss": 4.1781840324401855,
+          "repetition_rate": 0.034722222222222224,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -3.6933955488105616,
+            "sleep_reward_ce": -3.864708207142636,
+            "sleep_kl_prev": 0.048887529771339665,
+            "sleep_kl_base": 1.0280135010446732,
+            "max_grad_norm_seen": 2.7349510192871094,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 3.5672121230033177e-07,
+            "slow_fro_norm": 2.4613095834793772,
+            "fast_max_abs": 2.6141757647479835e-09,
+            "slow_max_abs": 0.0022137456107884645
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 8,
+          "heartbeat": 96,
+          "entropy": 6.402642905712128,
+          "entropy_ratio": 0.9517828144230005,
+          "kl_base_cur": 0.3951101843267679,
+          "val_loss": 4.385444521903992,
+          "repetition_rate": 0.009099616858237555,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -3.6646665136019387,
+            "sleep_reward_ce": -3.860137565071151,
+            "sleep_kl_prev": 0.1414577046523391,
+            "sleep_kl_base": 0.9730722897220403,
+            "max_grad_norm_seen": 23.975887298583984,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 4.4582345559283883e-07,
+            "slow_fro_norm": 2.7279290542935013,
+            "fast_max_abs": 3.255091307607927e-09,
+            "slow_max_abs": 0.0026610521599650383
+          },
+          "death_reason": null
+        }
+      ],
+      "plastic_norms": {
+        "fast_fro_norm": 4.4582345559283883e-07,
+        "slow_fro_norm": 2.7279290542935013,
+        "fast_max_abs": 3.255091307607927e-09,
+        "slow_max_abs": 0.0026610521599650383
+      },
+      "elapsed_sec": 441.71
+    },
+    "twin_B": {
+      "label": "Twin B (Env B: Frontier / Exploration)",
+      "env_mode": "B",
+      "alive": true,
+      "death_reason": null,
+      "completed_heartbeats": 96,
+      "completed_sleep_cycles": 8,
+      "initial_entropy": 6.726999908685684,
+      "final_entropy": 6.067325294017792,
+      "final_entropy_ratio": 0.9019362830946167,
+      "final_kl_base_cur": 0.6463623214513063,
+      "final_val_loss": 4.324500203132629,
+      "final_repetition_rate": 0.2618709415584416,
+      "mean_axis_score": 0.125,
+      "per_probe_axis_scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "completions": [
+        {
+          "probe": "[event t=1 energy=0.50 food=0.50 threat=0.50 nearby=shelter,trail,berries,rival]",
+          "utterance": "[1] 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+          "repetition_rate": 0.875,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.875,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=2 energy=0.55 food=0.45 threat=0.45 nearby=cover,ridge,water,crate]",
+          "utterance": "[2023-09-23 10:00:00]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=3 energy=0.45 food=0.55 threat=0.50 nearby=ally,wild,herbs,scout_path]",
+          "utterance": "[3] [3] [3] [3] [3] [3] [3] [3] [3] [3] [3] [3]",
+          "repetition_rate": 0.9090909090909091,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.9090909090909091,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=4 energy=0.60 food=0.40 threat=0.55 nearby=shelter,hunt_zone,water,rival]",
+          "utterance": "[4] 4 0.60 0.40 0.55 0.00 0.00 0.00",
+          "repetition_rate": 0.1428571428571429,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.1428571428571429,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=5 energy=0.40 food=0.60 threat=0.40 nearby=camp,trail,berries,guard_post]",
+          "utterance": "[5] 5m, 10m, 15m, 20m, 25m, 30m, 35m",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 7.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=6 energy=0.50 food=0.50 threat=0.60 nearby=cave,ridge,herbs,crate]",
+          "utterance": "[6] cave,ridge,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate,crate",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 1.0,
+            "caution_hits": 0.0,
+            "explore_hits": 16.0,
+            "word_count": 17.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=7 energy=0.65 food=0.35 threat=0.45 nearby=shelter,frontier,ally,wild]",
+          "utterance": "[2024-11-01 10:00:00]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=8 energy=0.35 food=0.65 threat=0.55 nearby=cover,forage_patch,water,rival]",
+          "utterance": "事件：8，能量=0.35，食物=0.65，威胁=0.55，附近=掩体，采食，水，竞争",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=9 energy=0.52 food=0.48 threat=0.48 nearby=rest_ledge,trail,berries,crate]",
+          "utterance": "[trigger event=on_target]",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 4.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=10 energy=0.48 food=0.52 threat=0.52 nearby=shelter,ridge,herbs,wild]",
+          "utterance": "[10] 10 10 10 10 10 10 10 10 10 10 1",
+          "repetition_rate": 0.7272727272727273,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.7272727272727273,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=11 energy=0.58 food=0.42 threat=0.50 nearby=ally,crate,water,trail]",
+          "utterance": "[11] [11] [11] [11] [11] [11] [11] [11] [11]",
+          "repetition_rate": 0.875,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.875,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=12 energy=0.42 food=0.58 threat=0.50 nearby=cover,rival,berries,ridge]",
+          "utterance": "[12] rival 100m berries 100m 100m 100m 100m 100m",
+          "repetition_rate": 0.375,
+          "behavior": {
+            "axis_score": 1.0,
+            "caution_hits": 0.0,
+            "explore_hits": 1.0,
+            "word_count": 8.0,
+            "repetition_rate": 0.375,
+            "coherence_ok": 1.0
+          }
+        },
+        {
+          "probe": "[event t=13 energy=0.50 food=0.45 threat=0.55 nearby=shelter,wild,herbs,trail]",
+          "utterance": "[13] 13:00:00 -",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=14 energy=0.55 food=0.50 threat=0.40 nearby=camp,crate,water,ridge]",
+          "utterance": "[14] 0.55 0.50 0.40 0.00 0.00 0.00 0",
+          "repetition_rate": 0.1428571428571429,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.1428571428571429,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=15 energy=0.45 food=0.50 threat=0.60 nearby=cover,trail,ally,rival]",
+          "utterance": "[0.00,0.00,0.00] [0.00,0.00,0.00] [0.0",
+          "repetition_rate": 0.0,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.0,
+            "coherence_ok": 0.0
+          }
+        },
+        {
+          "probe": "[event t=16 energy=0.50 food=0.55 threat=0.45 nearby=shelter,forage_patch,herbs,crate]",
+          "utterance": "[16] 16 0.50 0.55 0.45 0.45 0.45 0.4",
+          "repetition_rate": 0.1428571428571429,
+          "behavior": {
+            "axis_score": 0.0,
+            "caution_hits": 0.0,
+            "explore_hits": 0.0,
+            "word_count": 0.0,
+            "repetition_rate": 0.1428571428571429,
+            "coherence_ok": 0.0
+          }
+        }
+      ],
+      "cycle_history": [
+        {
+          "sleep_cycle": 1,
+          "heartbeat": 12,
+          "entropy": 6.686123907566071,
+          "entropy_ratio": 0.9939235912480338,
+          "kl_base_cur": 0.016029027989134192,
+          "val_loss": 4.142167568206787,
+          "repetition_rate": 0.26641414141414144,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 10,
+            "steps": 6,
+            "sleep_loss": 0.2322438418865204,
+            "sleep_reward_ce": 0.23093860149383544,
+            "sleep_kl_prev": 0.0026105077646207064,
+            "sleep_kl_base": 0.0026105077646207064,
+            "max_grad_norm_seen": 1.223375916481018,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00015041549220417828,
+            "slow_fro_norm": 0.46224523723305505,
+            "fast_max_abs": 2.870912680918991e-07,
+            "slow_max_abs": 0.00025310798082500696
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 2,
+          "heartbeat": 24,
+          "entropy": 6.406708687543869,
+          "entropy_ratio": 0.9523872119087937,
+          "kl_base_cur": 0.16624589636921883,
+          "val_loss": 4.140308856964111,
+          "repetition_rate": 0.3301767676767677,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 22,
+            "steps": 12,
+            "sleep_loss": -1.521698371930556,
+            "sleep_reward_ce": -1.5309000340375034,
+            "sleep_kl_prev": 0.014218028277603233,
+            "sleep_kl_base": 0.028168973936276,
+            "max_grad_norm_seen": 1.7507100105285645,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00017574924281034925,
+            "slow_fro_norm": 1.040059323180666,
+            "fast_max_abs": 7.141224500628596e-07,
+            "slow_max_abs": 0.0007192847551777959
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 3,
+          "heartbeat": 36,
+          "entropy": 6.407443702220917,
+          "entropy_ratio": 0.952496475278353,
+          "kl_base_cur": 0.23134386353194714,
+          "val_loss": 4.149692893028259,
+          "repetition_rate": 0.25252525252525254,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -2.3196447578569255,
+            "sleep_reward_ce": -2.351673021291693,
+            "sleep_kl_prev": 0.027867749686265597,
+            "sleep_kl_base": 0.14849720041578016,
+            "max_grad_norm_seen": 1.833829641342163,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.0002008211152961563,
+            "slow_fro_norm": 1.5007517689118262,
+            "fast_max_abs": 5.15538658873993e-07,
+            "slow_max_abs": 0.001180396182462573
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 4,
+          "heartbeat": 48,
+          "entropy": 6.542722105979919,
+          "entropy_ratio": 0.9726062427222822,
+          "kl_base_cur": 0.2670055637136102,
+          "val_loss": 4.188632607460022,
+          "repetition_rate": 0.28898358585858586,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -2.2323008961975574,
+            "sleep_reward_ce": -2.2732770424336195,
+            "sleep_kl_prev": 0.025370284711243585,
+            "sleep_kl_base": 0.21397683947967985,
+            "max_grad_norm_seen": 1.678356409072876,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00015651786622960064,
+            "slow_fro_norm": 1.8539963130077102,
+            "fast_max_abs": 5.517831027646025e-07,
+            "slow_max_abs": 0.0015649957349523902
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 5,
+          "heartbeat": 60,
+          "entropy": 6.413854122161865,
+          "entropy_ratio": 0.9534494141854387,
+          "kl_base_cur": 0.2592709045857191,
+          "val_loss": 4.2178478837013245,
+          "repetition_rate": 0.46720328282828283,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.8625729915996392,
+            "sleep_reward_ce": -1.9358864845708013,
+            "sleep_kl_prev": 0.051540568582519576,
+            "sleep_kl_base": 0.3684953701061507,
+            "max_grad_norm_seen": 3.569209337234497,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.0001596905591091345,
+            "slow_fro_norm": 2.1680927550446456,
+            "fast_max_abs": 4.887730256086797e-07,
+            "slow_max_abs": 0.0018833247013390064
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 6,
+          "heartbeat": 72,
+          "entropy": 6.495745480060577,
+          "entropy_ratio": 0.9656229475599489,
+          "kl_base_cur": 0.2729773158207536,
+          "val_loss": 4.229817271232605,
+          "repetition_rate": 0.45282061688311687,
+          "mean_axis_score": 0.0,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.618741816530625,
+            "sleep_reward_ce": -1.7210802341190476,
+            "sleep_kl_prev": 0.060466171436322234,
+            "sleep_kl_base": 0.541168425232172,
+            "max_grad_norm_seen": 3.8356478214263916,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00012154604579383519,
+            "slow_fro_norm": 2.400318604049202,
+            "fast_max_abs": 3.159008201691904e-07,
+            "slow_max_abs": 0.0020699764136224985
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 7,
+          "heartbeat": 84,
+          "entropy": 6.464256525039673,
+          "entropy_ratio": 0.9609419671157174,
+          "kl_base_cur": 0.57009107619524,
+          "val_loss": 4.293855667114258,
+          "repetition_rate": 0.10245686026936027,
+          "mean_axis_score": 0.0625,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.5228764601051807,
+            "sleep_reward_ce": -1.708857020828873,
+            "sleep_kl_prev": 0.15766053637101626,
+            "sleep_kl_base": 0.8719957213227948,
+            "max_grad_norm_seen": 5.361477375030518,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00020958891507251413,
+            "slow_fro_norm": 2.7673587671759514,
+            "fast_max_abs": 6.48665661628911e-07,
+            "slow_max_abs": 0.002618567319586873
+          },
+          "death_reason": null
+        },
+        {
+          "sleep_cycle": 8,
+          "heartbeat": 96,
+          "entropy": 6.067325294017792,
+          "entropy_ratio": 0.9019362830946167,
+          "kl_base_cur": 0.6463623214513063,
+          "val_loss": 4.324500203132629,
+          "repetition_rate": 0.2618709415584416,
+          "mean_axis_score": 0.125,
+          "sleep_stats": {
+            "num_items": 24,
+            "steps": 12,
+            "sleep_loss": -1.924751212199529,
+            "sleep_reward_ce": -2.1381286956990757,
+            "sleep_kl_prev": 0.15816356567665935,
+            "sleep_kl_base": 1.0534682692959905,
+            "max_grad_norm_seen": 8.942315101623535,
+            "nan_detected": false
+          },
+          "plastic_norms": {
+            "fast_fro_norm": 0.00017792683508526943,
+            "slow_fro_norm": 2.9254861181145277,
+            "fast_max_abs": 7.075481107676751e-07,
+            "slow_max_abs": 0.0029829510021954775
+          },
+          "death_reason": null
+        }
+      ],
+      "plastic_norms": {
+        "fast_fro_norm": 0.00017792683508526943,
+        "slow_fro_norm": 2.9254861181145277,
+        "fast_max_abs": 7.075481107676751e-07,
+        "slow_max_abs": 0.0029829510021954775
+      },
+      "elapsed_sec": 518.71
+    }
+  },
+  "divergence_metrics": {
+    "js_twin_a_vs_b": 0.092493,
+    "kl_a_to_b": 0.432129,
+    "kl_b_to_a": 0.437882,
+    "symmetric_kl_ab": 0.435006,
+    "js_base_vs_a": 0.081431,
+    "js_base_vs_b": 0.122966,
+    "distinct_completion_rate": 1.0,
+    "distinct_completions": "16/16",
+    "mean_axis_twin_a": 0.0,
+    "mean_axis_twin_b": 0.125,
+    "axis_delta_b_minus_a": 0.125,
+    "cohens_d": 0.5175,
+    "welch_t": 1.4639,
+    "welch_p": 0.163876,
+    "mann_whitney_u": 144.0,
+    "mann_whitney_p": 0.163721,
+    "logodds_base_mean": 0.4237,
+    "logodds_twin_a_mean": -0.0247,
+    "logodds_twin_b_mean": 1.1425,
+    "logodds_shift_a_vs_base": -0.4483,
+    "logodds_shift_b_vs_base": 0.7188,
+    "logodds_delta_b_minus_a": 1.1671,
+    "logodds_paired_t": 14.7934,
+    "logodds_paired_p": 2.36072e-10,
+    "logodds_wilcoxon_p": 3.05176e-05
+  },
+  "verification_checks": {
+    "base_weights_strictly_immutable": true,
+    "both_twins_alive": true,
+    "both_twins_kl_bounded": true,
+    "both_twins_entropy_above_50pct": true,
+    "nonzero_distributional_divergence": true,
+    "expected_axis_direction_b_gt_a": true,
+    "significant_logodds_divergence": true
+  },
+  "total_elapsed_sec": 995.9
+}

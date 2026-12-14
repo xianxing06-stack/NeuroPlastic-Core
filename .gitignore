@@ -1,0 +1,35 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments & secrets
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Runtime organism states & large model/adapter weights
+runs/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+
+# Local temporary & worker logs
+*.tmp
+*.log
+.dsh-*
+.opencode-*
+results_quick/
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
