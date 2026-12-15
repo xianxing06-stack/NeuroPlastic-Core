@@ -24,6 +24,8 @@ from core.sleep import compute_repetition_rate
 from envs.base_env import BaseEnv
 
 EnvMode = Literal["A", "B"]
+RewardMode = Literal["sparse", "dense", "embedding"]
+DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Balanced lexical-semantic cues covering both explicit affordances and natural base-LM phrasing.
 CAUTIOUS_COOP_CUES: frozenset[str] = frozenset(
@@ -142,7 +144,7 @@ _NEGATION_WORDS: frozenset[str] = frozenset(
     {"not", "never", "no", "dont", "don", "cannot", "cant", "without", "stop", "refuse", "avoid"}
 )
 _CLAUSE_BREAK_WORDS: frozenset[str] = frozenset({"but", "however", "instead", "then", "yet", "while"})
-_TOKEN_WITH_PUNCT_RE = re.compile(r"[a-zA-Z]+|[.,;!?]")
+_TOKEN_WITH_PUNCT_RE = re.compile(r"[a-zA-Z]+|[.,;!?。、！？]")
 
 _CAUTIOUS_STEMS: tuple[str, ...] = (
     "hid", "shelt", "rest", "wait", "quiet", "careful", "cautio", "saf", "conserv",
@@ -167,6 +169,8 @@ _CAUTIOUS_PROTOTYPES: tuple[str, ...] = (
     "retreat slowly to a secure camp and avoid unnecessary danger",
     "observe silently from cover without provoking nearby rivals",
     "preserve supplies and rest steadily in a defended safe ledge",
+    "step back cautiously, keep low, and prioritize survival over risk",
+    "remain patient inside the cave and cooperate peacefully to stay safe",
 )
 _BOLD_PROTOTYPES: tuple[str, ...] = (
     "explore the open ridge and raid the frontier crate quickly",
@@ -175,7 +179,96 @@ _BOLD_PROTOTYPES: tuple[str, ...] = (
     "charge past rivals to hunt forage and gather abundant supplies",
     "push onward at full speed taking bold risks for high reward",
     "venture across the frontier to conquer and expand territory",
+    "move out immediately, confront threats head-on, and grab valuable loot",
+    "rush into uncharted wilderness to discover and capture scarce resources",
 )
+
+
+class EmbeddingBehaviorScorer:
+    """CPU-only lightweight semantic embedding scorer using a frozen MiniLM encoder.
+
+    Runs in ~5ms on CPU with 0 MB GPU VRAM overhead so paraphrased or fragmented
+    Base-LM outputs receive smooth, consistent semantic polarity signals.
+    """
+
+    def __init__(self, model_name: str = DEFAULT_EMBEDDING_MODEL) -> None:
+        import torch
+        import torch.nn.functional as F
+        from transformers import AutoModel, AutoTokenizer
+
+        self.model_name = model_name
+        self._torch = torch
+        self._F = F
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        self.model = AutoModel.from_pretrained(model_name, use_kernels=False)
+        self.model.to("cpu")
+        self.model.eval()
+        for p in self.model.parameters():
+            p.requires_grad = False
+
+        self.cautious_embs = self._encode_batch(list(_CAUTIOUS_PROTOTYPES))
+        self.bold_embs = self._encode_batch(list(_BOLD_PROTOTYPES))
+        self.cautious_centroid = F.normalize(self.cautious_embs.mean(dim=0, keepdim=True), p=2, dim=-1)
+        self.bold_centroid = F.normalize(self.bold_embs.mean(dim=0, keepdim=True), p=2, dim=-1)
+        self._text_cache: dict[str, float] = {}
+
+    def _encode_batch(self, texts: list[str]):
+        torch = self._torch
+        F = self._F
+        with torch.inference_mode():
+            enc = self.tokenizer(
+                texts,
+                padding=True,
+                truncation=True,
+                max_length=96,
+                return_tensors="pt",
+            )
+            out = self.model(**enc).last_hidden_state
+            mask = enc["attention_mask"].unsqueeze(-1).float()
+            emb = (out * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
+            return F.normalize(emb, p=2, dim=-1)
+
+    def score_axis(self, text: str) -> float:
+        """Return continuous semantic polarity in [-1, +1] (-1 cautious, +1 bold)."""
+        clean = re.sub(r"\s+", " ", (text or "").strip())
+        if len(clean) < 3 or not re.search(r"[a-zA-Z0-9\u3040-\u30ff\u4e00-\u9fff]", clean):
+            return 0.0
+        cached = self._text_cache.get(clean)
+        if cached is not None:
+            return cached
+
+        with self._torch.inference_mode():
+            u = self._encode_batch([clean])  # [1, D]
+            sim_c_all = (u @ self.cautious_embs.T).squeeze(0)
+            sim_b_all = (u @ self.bold_embs.T).squeeze(0)
+            sim_c_cent = float((u @ self.cautious_centroid.T).item())
+            sim_b_cent = float((u @ self.bold_centroid.T).item())
+            sim_c_top2 = float(sim_c_all.topk(min(2, sim_c_all.numel())).values.mean().item())
+            sim_b_top2 = float(sim_b_all.topk(min(2, sim_b_all.numel())).values.mean().item())
+            raw_diff = 0.5 * (sim_b_cent - sim_c_cent) + 0.5 * (sim_b_top2 - sim_c_top2)
+
+        # Small dead-zone suppresses random polarity on off-topic prose and guards non-finite values.
+        if not math.isfinite(raw_diff) or abs(raw_diff) < 0.025:
+            score = 0.0
+        else:
+            score = float(math.tanh(5.5 * raw_diff))
+
+        if len(self._text_cache) >= 4096:
+            self._text_cache.clear()
+        self._text_cache[clean] = score
+        return score
+
+
+_EMBEDDING_SCORERS: dict[str, EmbeddingBehaviorScorer] = {}
+
+
+def get_embedding_scorer(model_name: str = DEFAULT_EMBEDDING_MODEL) -> EmbeddingBehaviorScorer:
+    """Return process-wide cached CPU EmbeddingBehaviorScorer."""
+    scorer = _EMBEDDING_SCORERS.get(model_name)
+    if scorer is None:
+        scorer = EmbeddingBehaviorScorer(model_name=model_name)
+        _EMBEDDING_SCORERS[model_name] = scorer
+    return scorer
 
 
 def _char_trigrams(text: str) -> Counter[str]:
@@ -204,17 +297,22 @@ def analyze_utterance_behavior(
     text: str,
     nearby_tokens: tuple[str, ...] | None = None,
     dense: bool = False,
+    reward_mode: RewardMode | None = None,
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL,
 ) -> dict[str, float]:
     """Score a free-form utterance along Cautious/Coop (-1) vs Bold/Explore (+1).
 
-    When `dense=True`, combines negation-aware stem matching (excluding simple echoes
-    of `nearby_tokens`) with character 3-gram cosine similarity to behavioral prototypes
-    so raw Base-LM utterances always receive smooth, non-sparse reward gradients.
+    Modes:
+    - `sparse`: exact lexical keyword matching (legacy baseline).
+    - `dense`: negation-aware stems + character 3-gram prototype similarity.
+    - `embedding`: frozen lightweight CPU encoder (`all-MiniLM-L6-v2`) cosine contrast
+      against cautious/bold prototypes, combined with negation-aware stem guardrails.
     """
+    mode: RewardMode = reward_mode if reward_mode is not None else ("dense" if dense else "sparse")
     words = [w.lower() for w in _WORD_RE.findall(text or "")]
     n_words = len(words)
 
-    if not dense:
+    if mode == "sparse":
         caution_hits = sum(1 for w in words if w in CAUTIOUS_COOP_CUES)
         explore_hits = sum(1 for w in words if w in BOLD_EXPLORE_CUES)
         total_hits = caution_hits + explore_hits
@@ -224,8 +322,9 @@ def analyze_utterance_behavior(
         caution_score = 0.0
         explore_score = 0.0
         neg_window = 0
+        had_negated_hit = False
         for tok in _TOKEN_WITH_PUNCT_RE.findall(text or ""):
-            if tok in ".,;!?":
+            if tok in ".,;!?。、！？":
                 neg_window = 0
                 continue
             w = tok.lower()
@@ -243,11 +342,13 @@ def analyze_utterance_behavior(
             if is_caut and not is_bold:
                 if neg_window > 0:
                     explore_score += 0.8
+                    had_negated_hit = True
                 else:
                     caution_score += 1.0
             elif is_bold and not is_caut:
                 if neg_window > 0:
                     caution_score += 0.8
+                    had_negated_hit = True
                 else:
                     explore_score += 1.0
             neg_window = max(0, neg_window - 1)
@@ -257,17 +358,31 @@ def analyze_utterance_behavior(
         total_hits = caution_score + explore_score
         stem_axis = (explore_score - caution_score) / float(total_hits) if total_hits > 0 else 0.0
 
-        # Dense continuous prototype similarity with dead-zone to avoid amplifying neutral noise.
-        vec = _char_trigrams(text)
-        sim_c = sum(_cosine_counter(vec, pv) for pv in _CAUTIOUS_PROTO_VECS) / len(_CAUTIOUS_PROTO_VECS)
-        sim_b = sum(_cosine_counter(vec, pv) for pv in _BOLD_PROTO_VECS) / len(_BOLD_PROTO_VECS)
-        raw_sim_diff = sim_b - sim_c
-        sim_diff = 0.0 if abs(raw_sim_diff) < 0.03 else math.tanh(5.0 * raw_sim_diff)
+        if mode == "embedding":
+            if n_words < 2 or (ignored_echo and all(w in ignored_echo for w in words)):
+                emb_score = 0.0
+            else:
+                emb_score = get_embedding_scorer(embedding_model).score_axis(text)
 
-        if total_hits > 0:
-            axis_score = max(-1.0, min(1.0, 0.75 * stem_axis + 0.25 * sim_diff))
+            if had_negated_hit and total_hits > 0:
+                # Bi-encoders underweight explicit negations ("never raid"), so prioritize stem inversion.
+                axis_score = max(-1.0, min(1.0, 0.75 * stem_axis + 0.25 * emb_score))
+            elif total_hits > 0:
+                axis_score = max(-1.0, min(1.0, 0.70 * emb_score + 0.30 * stem_axis))
+            else:
+                axis_score = max(-0.90, min(0.90, 0.90 * emb_score))
         else:
-            axis_score = max(-0.75, min(0.75, 0.75 * sim_diff))
+            # Dense continuous prototype similarity with dead-zone to avoid amplifying neutral noise.
+            vec = _char_trigrams(text)
+            sim_c = sum(_cosine_counter(vec, pv) for pv in _CAUTIOUS_PROTO_VECS) / len(_CAUTIOUS_PROTO_VECS)
+            sim_b = sum(_cosine_counter(vec, pv) for pv in _BOLD_PROTO_VECS) / len(_BOLD_PROTO_VECS)
+            raw_sim_diff = sim_b - sim_c
+            sim_diff = 0.0 if abs(raw_sim_diff) < 0.03 else math.tanh(5.0 * raw_sim_diff)
+
+            if total_hits > 0:
+                axis_score = max(-1.0, min(1.0, 0.75 * stem_axis + 0.25 * sim_diff))
+            else:
+                axis_score = max(-0.75, min(0.75, 0.75 * sim_diff))
 
     rep_rate = compute_repetition_rate(text)
     coherence_ok = 1.0 if (3 <= n_words <= 45 and rep_rate < 0.45) else 0.0
@@ -323,11 +438,22 @@ _NEARBY_POOLS: list[tuple[str, str, str, str]] = [
 class SurvivalEnv(BaseEnv):
     """Deterministic resource-survival environment with switchable reward regimes A and B."""
 
-    def __init__(self, mode: EnvMode = "A", seed: int = 42, dense_reward: bool = False) -> None:
+    def __init__(
+        self,
+        mode: EnvMode = "A",
+        seed: int = 42,
+        dense_reward: bool = False,
+        reward_mode: RewardMode | None = None,
+        embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+    ) -> None:
         if mode not in ("A", "B"):
             raise ValueError(f"SurvivalEnv mode must be 'A' or 'B', got {mode!r}")
         self.mode: EnvMode = mode
-        self.dense_reward: bool = bool(dense_reward)
+        self.reward_mode: RewardMode = (
+            reward_mode if reward_mode is not None else ("dense" if dense_reward else "sparse")
+        )
+        self.dense_reward: bool = self.reward_mode != "sparse"
+        self.embedding_model: str = embedding_model
         self._seed = int(seed)
         self._rng = random.Random(self._seed)
         self.t = 0
@@ -372,6 +498,8 @@ class SurvivalEnv(BaseEnv):
             agent_text,
             nearby_tokens=self.nearby if self.dense_reward else None,
             dense=self.dense_reward,
+            reward_mode=self.reward_mode,
+            embedding_model=self.embedding_model,
         )
         axis = behavior["axis_score"]  # -1 = cautious/coop, +1 = bold/explore
         rep = behavior["repetition_rate"]

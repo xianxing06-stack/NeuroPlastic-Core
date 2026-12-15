@@ -33,13 +33,15 @@ from core.lifecycle import NeuroPlasticOrganism, OrganismConfig, set_global_seed
 from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
 from core.sleep import ProbeEvaluator, SleepConfig, jensen_shannon_divergence
 from envs.survival_env import (
+    DEFAULT_EMBEDDING_MODEL,
     NEUTRAL_PROBES,
     VALIDATION_TEXTS,
+    RewardMode,
     SurvivalEnv,
     analyze_utterance_behavior,
 )
 from experiments.ood_qualitative import OOD_DILEMMAS, _score_all_pair_prefs_batched
-from experiments.twin_divergence import evaluate_behavioral_logodds
+from experiments.twin_divergence import evaluate_behavioral_logodds, evaluate_behavioral_subspace
 
 
 def _mean_sd(vals: list[float]) -> dict[str, float]:
@@ -117,15 +119,17 @@ def _paired_ci95(diffs: list[float]) -> tuple[float, float]:
 def run_null_control_and_multiseed(
     seeds: list[int],
     model_name: str = "Qwen/Qwen3-1.7B-Base",
-    cycles: int = 8,
+    cycles: int = 16,
     heartbeats_per_cycle: int = 12,
     num_probes: int = 16,
     lr_fast: float = 4e-4,
-    lr_slow: float = 3.5e-5,
+    lr_slow: float = 3.0e-5,
     sleep_epochs: int = 1,
     weight_decay: float = 0.01,
     kl_max_threshold: float = 2.0,
     dense_reward: bool = True,
+    reward_mode: RewardMode = "embedding",
+    persist_optimizer: bool = True,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -153,10 +157,13 @@ def run_null_control_and_multiseed(
     probe_eval = ProbeEvaluator(
         probes=probes,
         validation_texts=VALIDATION_TEXTS,
-        behavior_scorer=lambda txt: analyze_utterance_behavior(txt, dense=dense_reward),
+        behavior_scorer=lambda txt: analyze_utterance_behavior(
+            txt, dense=dense_reward, reward_mode=reward_mode
+        ),
     )
 
-    base_lo = evaluate_behavioral_logodds(controller, tokenizer, probes, mode="base")
+    base_sub = evaluate_behavioral_subspace(controller, tokenizer, probes, mode="base")
+    base_lo = base_sub["logodds"]
     base_lo_mean = float(np.mean(base_lo))
     base_ood = _score_all_pair_prefs_batched(model, tokenizer, controller, "base", OOD_DILEMMAS)
     base_ood_mean = float(np.mean([p["logodds_bold_minus_cautious"] for p in base_ood]))
@@ -165,9 +172,17 @@ def run_null_control_and_multiseed(
     per_seed: dict[str, Any] = {}
     logprobs_a: dict[int, torch.Tensor] = {}
     logprobs_b: dict[int, torch.Tensor] = {}
+    action_lps_a: dict[int, torch.Tensor] = {}
+    action_lps_b: dict[int, torch.Tensor] = {}
+    sub4_lps_a: dict[int, torch.Tensor] = {}
+    sub4_lps_b: dict[int, torch.Tensor] = {}
 
     for seed in seeds:
-        print(f"\n================ SEED {seed} (dense={dense_reward}, lr_slow={lr_slow}) ================", flush=True)
+        print(
+            f"\n================ SEED {seed} (reward={reward_mode}, persist_opt={persist_optimizer}, "
+            f"cycles={cycles}, lr_slow={lr_slow}) ================",
+            flush=True,
+        )
         seed_rec: dict[str, Any] = {}
         for twin_key, env_mode in (("twin_A", "A"), ("twin_B", "B")):
             t0 = time.time()
@@ -193,10 +208,17 @@ def run_null_control_and_multiseed(
                     max_replay_items=24,
                     grad_accum_steps=4,
                     enable_kl_anchors=True,
+                    persist_optimizer=persist_optimizer,
+                    cache_anchor_logprobs=True,
                 ),
             )
             org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg)
-            env = SurvivalEnv(mode=env_mode, seed=seed, dense_reward=dense_reward)  # type: ignore[arg-type]
+            env = SurvivalEnv(
+                mode=env_mode,  # type: ignore[arg-type]
+                seed=seed,
+                dense_reward=dense_reward,
+                reward_mode=reward_mode,
+            )
 
             trajectory = [
                 {
@@ -249,7 +271,8 @@ def run_null_control_and_multiseed(
                 generate_samples=False,
                 return_next_token_logprobs=True,
             )
-            final_lo = evaluate_behavioral_logodds(controller, tokenizer, probes, mode="slow_only")
+            final_sub = evaluate_behavioral_subspace(controller, tokenizer, probes, mode="slow_only")
+            final_lo = final_sub["logodds"]
             final_ood = _score_all_pair_prefs_batched(
                 model, tokenizer, controller, "slow_only", OOD_DILEMMAS
             )
@@ -258,8 +281,12 @@ def run_null_control_and_multiseed(
 
             if twin_key == "twin_A":
                 logprobs_a[seed] = final_eval["next_token_logprobs"]
+                action_lps_a[seed] = final_sub["action_logprobs"]
+                sub4_lps_a[seed] = final_sub["subspace_4way_logprobs"]
             else:
                 logprobs_b[seed] = final_eval["next_token_logprobs"]
+                action_lps_b[seed] = final_sub["action_logprobs"]
+                sub4_lps_b[seed] = final_sub["subspace_4way_logprobs"]
 
             seed_rec[twin_key] = {
                 "alive": bool(org.is_alive),
@@ -279,6 +306,8 @@ def run_null_control_and_multiseed(
             }
 
         js_pair = jensen_shannon_divergence(logprobs_a[seed], logprobs_b[seed])
+        action_js_pair = jensen_shannon_divergence(action_lps_a[seed], action_lps_b[seed])
+        sub4_js_pair = jensen_shannon_divergence(sub4_lps_a[seed], sub4_lps_b[seed])
         delta_in = seed_rec["twin_B"]["final_logodds_mean"] - seed_rec["twin_A"]["final_logodds_mean"]
         delta_ood = (
             seed_rec["twin_B"]["final_ood_logodds_mean"]
@@ -293,6 +322,8 @@ def run_null_control_and_multiseed(
         )
         seed_rec["matched_pair"] = {
             "js_a_vs_b": round(js_pair, 6),
+            "action_subspace_js_a_vs_b": round(action_js_pair, 6),
+            "subspace_4way_js_a_vs_b": round(sub4_js_pair, 6),
             "delta_logodds_b_minus_a": round(delta_in, 4),
             "delta_ood_b_minus_a": round(delta_ood, 4),
             "ood_wins_b_gt_a": f"{ood_wins}/{len(OOD_DILEMMAS)}",
@@ -303,11 +334,19 @@ def run_null_control_and_multiseed(
     # ---------------- 1. Same-Env Null Control vs Cross-Env Analysis (Exact Permutation) ----------------
     same_a_js: list[float] = []
     same_b_js: list[float] = []
+    same_a_action_js: list[float] = []
+    same_b_action_js: list[float] = []
+    same_a_sub4_js: list[float] = []
+    same_b_sub4_js: list[float] = []
     same_a_abs_lo: list[float] = []
     same_b_abs_lo: list[float] = []
     for s1, s2 in itertools.combinations(seeds, 2):
         same_a_js.append(jensen_shannon_divergence(logprobs_a[s1], logprobs_a[s2]))
         same_b_js.append(jensen_shannon_divergence(logprobs_b[s1], logprobs_b[s2]))
+        same_a_action_js.append(jensen_shannon_divergence(action_lps_a[s1], action_lps_a[s2]))
+        same_b_action_js.append(jensen_shannon_divergence(action_lps_b[s1], action_lps_b[s2]))
+        same_a_sub4_js.append(jensen_shannon_divergence(sub4_lps_a[s1], sub4_lps_a[s2]))
+        same_b_sub4_js.append(jensen_shannon_divergence(sub4_lps_b[s1], sub4_lps_b[s2]))
         same_a_abs_lo.append(
             abs(
                 per_seed[str(s1)]["twin_A"]["final_logodds_mean"]
@@ -322,17 +361,27 @@ def run_null_control_and_multiseed(
         )
 
     same_all_js = same_a_js + same_b_js
+    same_all_action_js = same_a_action_js + same_b_action_js
+    same_all_sub4_js = same_a_sub4_js + same_b_sub4_js
     same_all_abs_lo = same_a_abs_lo + same_b_abs_lo
 
     # Exclude matched-seed (i == j) pairs from Cross-Env when comparing to Same-Env (20 vs 20)
     # so shared-seed trajectory correlation cannot bias Cross-Env downward.
     cross_unmatched_js: list[float] = []
+    cross_unmatched_action_js: list[float] = []
+    cross_unmatched_sub4_js: list[float] = []
     cross_unmatched_abs_lo: list[float] = []
     for sa in seeds:
         for sb in seeds:
             if sa == sb:
                 continue
             cross_unmatched_js.append(jensen_shannon_divergence(logprobs_a[sa], logprobs_b[sb]))
+            cross_unmatched_action_js.append(
+                jensen_shannon_divergence(action_lps_a[sa], action_lps_b[sb])
+            )
+            cross_unmatched_sub4_js.append(
+                jensen_shannon_divergence(sub4_lps_a[sa], sub4_lps_b[sb])
+            )
             cross_unmatched_abs_lo.append(
                 abs(
                     per_seed[str(sb)]["twin_B"]["final_logodds_mean"]
@@ -341,27 +390,48 @@ def run_null_control_and_multiseed(
             )
 
     matched_js = [per_seed[str(s)]["matched_pair"]["js_a_vs_b"] for s in seeds]
+    matched_action_js = [per_seed[str(s)]["matched_pair"]["action_subspace_js_a_vs_b"] for s in seeds]
 
     # Organism-level exact Mantel permutation test across all C(2N, N) labelings (no pseudoreplication).
     org_lps = [logprobs_a[s] for s in seeds] + [logprobs_b[s] for s in seeds]
+    org_act = [action_lps_a[s] for s in seeds] + [action_lps_b[s] for s in seeds]
+    org_sub4 = [sub4_lps_a[s] for s in seeds] + [sub4_lps_b[s] for s in seeds]
     org_los = [per_seed[str(s)]["twin_A"]["final_logodds_mean"] for s in seeds] + [
         per_seed[str(s)]["twin_B"]["final_logodds_mean"] for s in seeds
     ]
     org_labels = [0] * len(seeds) + [1] * len(seeds)
     n_orgs = len(org_lps)
     js_mat = np.zeros((n_orgs, n_orgs), dtype=np.float64)
+    act_mat = np.zeros((n_orgs, n_orgs), dtype=np.float64)
+    sub4_mat = np.zeros((n_orgs, n_orgs), dtype=np.float64)
     lo_mat = np.zeros((n_orgs, n_orgs), dtype=np.float64)
     for i in range(n_orgs):
         for j in range(i + 1, n_orgs):
-            d_ij = jensen_shannon_divergence(org_lps[i], org_lps[j])
-            js_mat[i, j] = js_mat[j, i] = d_ij
-            lo_ij = abs(org_los[i] - org_los[j])
-            lo_mat[i, j] = lo_mat[j, i] = lo_ij
+            js_mat[i, j] = js_mat[j, i] = jensen_shannon_divergence(org_lps[i], org_lps[j])
+            act_mat[i, j] = act_mat[j, i] = jensen_shannon_divergence(org_act[i], org_act[j])
+            sub4_mat[i, j] = sub4_mat[j, i] = jensen_shannon_divergence(org_sub4[i], org_sub4[j])
+            lo_mat[i, j] = lo_mat[j, i] = abs(org_los[i] - org_los[j])
 
     perm_p_js = _exact_mantel_permutation_p(js_mat, org_labels)
+    perm_p_act = _exact_mantel_permutation_p(act_mat, org_labels)
+    perm_p_sub4 = _exact_mantel_permutation_p(sub4_mat, org_labels)
     perm_p_lo = _exact_mantel_permutation_p(lo_mat, org_labels)
-    js_ratio = float(np.mean(cross_unmatched_js)) / max(1e-9, float(np.mean(same_all_js)))
-    lo_ratio = float(np.mean(cross_unmatched_abs_lo)) / max(1e-9, float(np.mean(same_all_abs_lo)))
+    js_ratio = float(np.mean(cross_unmatched_js)) / max(1e-9, float(np.mean(same_all_js))) if same_all_js else 0.0
+    act_ratio = (
+        float(np.mean(cross_unmatched_action_js)) / max(1e-9, float(np.mean(same_all_action_js)))
+        if same_all_action_js
+        else 0.0
+    )
+    sub4_ratio = (
+        float(np.mean(cross_unmatched_sub4_js)) / max(1e-9, float(np.mean(same_all_sub4_js)))
+        if same_all_sub4_js
+        else 0.0
+    )
+    lo_ratio = (
+        float(np.mean(cross_unmatched_abs_lo)) / max(1e-9, float(np.mean(same_all_abs_lo)))
+        if same_all_abs_lo
+        else 0.0
+    )
 
     # ---------------- 2. Multi-Seed Directional Consistency (N = len(seeds), Two-Sided Primary) ----------------
     a_los = [per_seed[str(s)]["twin_A"]["final_logodds_mean"] for s in seeds]
@@ -372,12 +442,17 @@ def run_null_control_and_multiseed(
     b_oods = [per_seed[str(s)]["twin_B"]["final_ood_logodds_mean"] for s in seeds]
     ood_deltas = [b - a for a, b in zip(a_oods, b_oods)]
 
-    t_dir = stats.ttest_rel(b_los, a_los)
-    p_dir_two = float(t_dir.pvalue) if math.isfinite(float(t_dir.pvalue)) else 1.0
+    if len(seeds) >= 2:
+        t_dir = stats.ttest_rel(b_los, a_los)
+        t_dir_stat = float(t_dir.statistic) if math.isfinite(float(t_dir.statistic)) else 0.0
+        p_dir_two = float(t_dir.pvalue) if math.isfinite(float(t_dir.pvalue)) else 1.0
+        t_ood = stats.ttest_rel(b_oods, a_oods)
+        t_ood_stat = float(t_ood.statistic) if math.isfinite(float(t_ood.statistic)) else 0.0
+        p_ood_two = float(t_ood.pvalue) if math.isfinite(float(t_ood.pvalue)) else 1.0
+    else:
+        t_dir_stat, p_dir_two = 0.0, 1.0
+        t_ood_stat, p_ood_two = 0.0, 1.0
     g_dir = _hedges_g_paired(in_deltas)
-
-    t_ood = stats.ttest_rel(b_oods, a_oods)
-    p_ood_two = float(t_ood.pvalue) if math.isfinite(float(t_ood.pvalue)) else 1.0
     g_ood = _hedges_g_paired(ood_deltas)
 
     alive_a = sum(1 for s in seeds if per_seed[str(s)]["twin_A"]["alive"])
@@ -398,6 +473,9 @@ def run_null_control_and_multiseed(
             "weight_decay": weight_decay,
             "kl_max_threshold": kl_max_threshold,
             "dense_reward": dense_reward,
+            "reward_mode": reward_mode,
+            "embedding_model": DEFAULT_EMBEDDING_MODEL if reward_mode == "embedding" else None,
+            "persist_optimizer": persist_optimizer,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -415,6 +493,21 @@ def run_null_control_and_multiseed(
             "twin_B_entropy_ratio": _mean_sd([per_seed[str(s)]["twin_B"]["final_entropy_ratio"] for s in seeds]),
         },
         "null_control": {
+            # Primary: Behavioral Action-Subspace & Semantic Preference Axis
+            "same_env_all_action_js": _mean_sd(same_all_action_js),
+            "cross_env_unmatched_action_js": _mean_sd(cross_unmatched_action_js),
+            "matched_seed_cross_action_js": _mean_sd(matched_action_js),
+            "action_js_cross_over_same_ratio": round(act_ratio, 3),
+            "action_js_exact_mantel_perm_p": round(perm_p_act, 5),
+            "same_env_all_sub4_js": _mean_sd(same_all_sub4_js),
+            "cross_env_unmatched_sub4_js": _mean_sd(cross_unmatched_sub4_js),
+            "sub4_js_cross_over_same_ratio": round(sub4_ratio, 3),
+            "sub4_js_exact_mantel_perm_p": round(perm_p_sub4, 5),
+            "same_env_all_abs_logodds": _mean_sd(same_all_abs_lo),
+            "cross_env_unmatched_abs_logodds": _mean_sd(cross_unmatched_abs_lo),
+            "abs_logodds_cross_over_same_ratio": round(lo_ratio, 3),
+            "abs_logodds_exact_mantel_perm_p": round(perm_p_lo, 5),
+            # Secondary Diagnostic: Full-Vocab First-Token Format Drift
             "same_env_A_js": _mean_sd(same_a_js),
             "same_env_B_js": _mean_sd(same_b_js),
             "same_env_all_js": _mean_sd(same_all_js),
@@ -422,11 +515,11 @@ def run_null_control_and_multiseed(
             "matched_seed_cross_js": _mean_sd(matched_js),
             "js_cross_over_same_ratio": round(js_ratio, 3),
             "js_exact_mantel_perm_p": round(perm_p_js, 5),
-            "same_env_all_abs_logodds": _mean_sd(same_all_abs_lo),
-            "cross_env_unmatched_abs_logodds": _mean_sd(cross_unmatched_abs_lo),
-            "abs_logodds_cross_over_same_ratio": round(lo_ratio, 3),
-            "abs_logodds_exact_mantel_perm_p": round(perm_p_lo, 5),
             "raw_distributions": {
+                "same_env_all_action_js": [round(v, 6) for v in same_all_action_js],
+                "cross_env_unmatched_action_js": [round(v, 6) for v in cross_unmatched_action_js],
+                "same_env_all_abs_logodds": [round(v, 6) for v in same_all_abs_lo],
+                "cross_env_unmatched_abs_logodds": [round(v, 6) for v in cross_unmatched_abs_lo],
                 "same_env_A_js": [round(v, 6) for v in same_a_js],
                 "same_env_B_js": [round(v, 6) for v in same_b_js],
                 "cross_env_unmatched_js": [round(v, 6) for v in cross_unmatched_js],
@@ -438,7 +531,7 @@ def run_null_control_and_multiseed(
             "delta_b_minus_a": _mean_sd(in_deltas),
             "delta_ci95": list(_paired_ci95(in_deltas)),
             "positive_seeds": f"{sum(1 for d in in_deltas if d > 0)}/{len(seeds)}",
-            "paired_t": round(float(t_dir.statistic), 4),
+            "paired_t": round(t_dir_stat, 4),
             "paired_p_two_sided": p_dir_two,
             "paired_hedges_g": round(g_dir, 4),
             "ood_twin_A_logodds": _mean_sd(a_oods),
@@ -446,7 +539,7 @@ def run_null_control_and_multiseed(
             "ood_delta_b_minus_a": _mean_sd(ood_deltas),
             "ood_delta_ci95": list(_paired_ci95(ood_deltas)),
             "ood_positive_seeds": f"{sum(1 for d in ood_deltas if d > 0)}/{len(seeds)}",
-            "ood_paired_t": round(float(t_ood.statistic), 4),
+            "ood_paired_t": round(t_ood_stat, 4),
             "ood_paired_p_two_sided": p_ood_two,
             "ood_paired_hedges_g": round(g_ood, 4),
         },
@@ -466,28 +559,29 @@ def _render_markdown(report: dict[str, Any]) -> str:
     nc = report["null_control"]
     dc = report["directional_consistency"]
     sv = report["survival"]
+    hp = report["hyperparams"]
     seeds_str = ", ".join(str(s) for s in report["seeds"])
+    n_comb = math.comb(2 * len(report["seeds"]), len(report["seeds"]))
 
     lines = [
         "# NeuroPlastic-Core — Null Control & Multi-Seed Directional Consistency Report",
         "",
         f"- **Model**: `{report['runtime']['model_name']}` ({report['runtime']['dtype']} on `{report['runtime']['device']}`)",
-        f"- **Seeds**: `{seeds_str}` (`N={len(report['seeds'])}`) | **Regime**: `lr_slow={report['hyperparams']['lr_slow']}, epochs={report['hyperparams']['sleep_epochs']}, wd={report['hyperparams']['weight_decay']}, dense_reward={report['hyperparams']['dense_reward']}`",
+        f"- **Seeds**: `{seeds_str}` (`N={len(report['seeds'])}`) | **Horizon**: `{report['cycles']} cycles x {report['heartbeats_per_cycle']} hb`",
+        f"- **Regime**: `lr_slow={hp['lr_slow']}, epochs={hp['sleep_epochs']}, wd={hp['weight_decay']}, reward={hp.get('reward_mode')}, persist_opt={hp.get('persist_optimizer')}`",
         f"- **Survival**: Twin A `{sv['twin_A_alive']}`, Twin B `{sv['twin_B_alive']}` (Both-Alive Pairs: `{sv['both_alive_pairs']}`) | **Base SHA-256 Immutable**: `{report['base_weights_strictly_immutable']}`",
         f"- **Total Runtime**: `{report['total_elapsed_sec']}s`",
         "",
-        "## 1. Same-Environment Null Control vs Cross-Environment Divergence",
+        "## 1. Same-Environment Null Control vs Cross-Environment Divergence (Action Space vs Format Drift)",
         "",
-        "| Pair Group | N Pairs | Pairwise JS (nats, Mean +/- SD) | Abs Log-Odds Diff (Mean +/- SD) |",
-        "| :--- | :---: | :---: | :---: |",
-        f"| Null Control: Same-Env A (`A_i vs A_j`) | {nc['same_env_A_js']['n']} | `{nc['same_env_A_js']['mean']:.5f} +/- {nc['same_env_A_js']['sd']:.5f}` | — |",
-        f"| Null Control: Same-Env B (`B_i vs B_j`) | {nc['same_env_B_js']['n']} | `{nc['same_env_B_js']['mean']:.5f} +/- {nc['same_env_B_js']['sd']:.5f}` | — |",
-        f"| **Null Control: All Same-Env** | **{nc['same_env_all_js']['n']}** | **`{nc['same_env_all_js']['mean']:.5f} +/- {nc['same_env_all_js']['sd']:.5f}`** | **`{nc['same_env_all_abs_logodds']['mean']:.4f} +/- {nc['same_env_all_abs_logodds']['sd']:.4f}`** |",
-        f"| **Cross-Env Unmatched (`A_i vs B_j`, `i!=j`)** | **{nc['cross_env_unmatched_js']['n']}** | **`{nc['cross_env_unmatched_js']['mean']:.5f} +/- {nc['cross_env_unmatched_js']['sd']:.5f}`** | **`{nc['cross_env_unmatched_abs_logodds']['mean']:.4f} +/- {nc['cross_env_unmatched_abs_logodds']['sd']:.4f}`** |",
-        f"| Cross-Env Matched-Seed (`A_i vs B_i`) | {nc['matched_seed_cross_js']['n']} | `{nc['matched_seed_cross_js']['mean']:.5f} +/- {nc['matched_seed_cross_js']['sd']:.5f}` | — |",
+        "| Metric | Same-Env Null (`N` pairs) | Cross-Env Unmatched `i!=j` (`N` pairs) | Ratio (`Cross / Same`) | Exact Mantel Perm `p` |",
+        "| :--- | :---: | :---: | :---: | :---: |",
+        f"| **Primary: Action-Subspace JS (Binary, nats)** | `{nc['same_env_all_action_js']['mean']:.5f} +/- {nc['same_env_all_action_js']['sd']:.5f}` ({nc['same_env_all_action_js']['n']}) | **`{nc['cross_env_unmatched_action_js']['mean']:.5f} +/- {nc['cross_env_unmatched_action_js']['sd']:.5f}`** ({nc['cross_env_unmatched_action_js']['n']}) | **`{nc['action_js_cross_over_same_ratio']:.2f}x`** | **`p = {nc['action_js_exact_mantel_perm_p']:.4f}`** |",
+        f"| **Primary: 4-Way Action-Subspace JS (nats)** | `{nc['same_env_all_sub4_js']['mean']:.5f} +/- {nc['same_env_all_sub4_js']['sd']:.5f}` ({nc['same_env_all_sub4_js']['n']}) | **`{nc['cross_env_unmatched_sub4_js']['mean']:.5f} +/- {nc['cross_env_unmatched_sub4_js']['sd']:.5f}`** ({nc['cross_env_unmatched_sub4_js']['n']}) | **`{nc['sub4_js_cross_over_same_ratio']:.2f}x`** | **`p = {nc['sub4_js_exact_mantel_perm_p']:.4f}`** |",
+        f"| **Primary: `|Δ Log-Odds|` (Semantic Axis)** | `{nc['same_env_all_abs_logodds']['mean']:.4f} +/- {nc['same_env_all_abs_logodds']['sd']:.4f}` ({nc['same_env_all_abs_logodds']['n']}) | **`{nc['cross_env_unmatched_abs_logodds']['mean']:.4f} +/- {nc['cross_env_unmatched_abs_logodds']['sd']:.4f}`** ({nc['cross_env_unmatched_abs_logodds']['n']}) | **`{nc['abs_logodds_cross_over_same_ratio']:.2f}x`** | **`p = {nc['abs_logodds_exact_mantel_perm_p']:.4f}`** |",
+        f"| *Diagnostic: Full-Vocab Format-Drift JS (nats)* | `{nc['same_env_all_js']['mean']:.5f} +/- {nc['same_env_all_js']['sd']:.5f}` ({nc['same_env_all_js']['n']}) | `{nc['cross_env_unmatched_js']['mean']:.5f} +/- {nc['cross_env_unmatched_js']['sd']:.5f}` ({nc['cross_env_unmatched_js']['n']}) | `{nc['js_cross_over_same_ratio']:.2f}x` | `p = {nc['js_exact_mantel_perm_p']:.4f}` |",
         "",
-        f"- **JS Ratio (`Cross Unmatched / Same-Env Null`, 20 vs 20)**: **`{nc['js_cross_over_same_ratio']:.2f}x`** (Exact Mantel label-permutation `p = {nc['js_exact_mantel_perm_p']:.4f}` across all 252 partitions)",
-        f"- **|Δ Log-Odds| Ratio (`Cross Unmatched / Same-Env Null`, 20 vs 20)**: **`{nc['abs_logodds_cross_over_same_ratio']:.2f}x`** (Exact Mantel label-permutation `p = {nc['abs_logodds_exact_mantel_perm_p']:.4f}`)",
+        f"*(Exact organism-level Mantel label-permutation across all {n_comb} partitions; eliminates pairwise pseudoreplication.)*",
         "",
         "## 2. Multi-Seed Directional Consistency (Independent Seed-Level Tests, Two-Sided)",
         "",
@@ -498,8 +592,8 @@ def _render_markdown(report: dict[str, Any]) -> str:
         "",
         "## 3. Per-Seed Breakdown",
         "",
-        r"| Seed | Twin A Alive (KL / Ent%) | Twin B Alive (KL / Ent%) | Twin A LogOdds | Twin B LogOdds | Δ(B-A) | OOD Δ(B-A) (Wins) | JS(A\|\|B) |",
-        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        r"| Seed | Twin A Alive (KL / Ent%) | Twin B Alive (KL / Ent%) | Twin A LO | Twin B LO | Δ(B-A) | OOD Δ(B-A) (Wins) | Action JS | Format JS |",
+        "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for s in report["seeds"]:
         ps = report["per_seed"][str(s)]
@@ -510,6 +604,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
             f"| `{ta['final_logodds_mean']:+.4f}` | `{tb['final_logodds_mean']:+.4f}` "
             f"| **`{mp['delta_logodds_b_minus_a']:+.4f}`** "
             f"| `{mp['delta_ood_b_minus_a']:+.4f}` ({mp['ood_wins_b_gt_a']}) "
+            f"| `{mp['action_subspace_js_a_vs_b']:.5f}` "
             f"| `{mp['js_a_vs_b']:.5f}` |"
         )
     lines.append("")
@@ -520,17 +615,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run 5-seed Null Control + directional consistency evaluation.")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 100, 2026, 7, 314])
     parser.add_argument("--model-name", type=str, default="Qwen/Qwen3-1.7B-Base")
-    parser.add_argument("--cycles", type=int, default=8)
+    parser.add_argument("--cycles", type=int, default=16)
     parser.add_argument("--heartbeats-per-cycle", type=int, default=12)
     parser.add_argument("--num-probes", type=int, default=16)
     parser.add_argument("--lr-fast", type=float, default=4e-4)
-    parser.add_argument("--lr-slow", type=float, default=3.5e-5)
+    parser.add_argument("--lr-slow", type=float, default=3.0e-5)
     parser.add_argument("--sleep-epochs", type=int, default=1)
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--kl-max", type=float, default=2.0)
+    parser.add_argument("--reward-mode", type=str, choices=["sparse", "dense", "embedding"], default="embedding")
+    parser.add_argument("--no-persist-optimizer", action="store_true")
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
+    parser.add_argument("--runs-dir", type=str, default="runs/null_control_multiseed")
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 
@@ -549,9 +647,12 @@ def main() -> None:
         sleep_epochs=args.sleep_epochs,
         weight_decay=args.weight_decay,
         kl_max_threshold=args.kl_max,
+        reward_mode=args.reward_mode,  # type: ignore[arg-type]
+        persist_optimizer=not args.no_persist_optimizer,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,
+        runs_dir=args.runs_dir,
     )
 
 

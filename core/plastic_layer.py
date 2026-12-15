@@ -478,6 +478,7 @@ class PlasticModelController:
     @torch.no_grad()
     def reset_plastic_layers(self, seed: int | None = None) -> None:
         """Reset Fast/Slow adapters to fresh birth state (used ONLY for spawning a new twin)."""
+        self._plastic_generation = getattr(self, "_plastic_generation", 0) + 1
         if seed is not None:
             torch.manual_seed(seed)
             if torch.cuda.is_available():

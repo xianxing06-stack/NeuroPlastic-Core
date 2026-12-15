@@ -14,6 +14,7 @@ import argparse
 import json
 import math
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,49 @@ JAPANESE_GENERAL_CORPUS: list[str] = [
 ]
 
 
+def load_wikitext2_test_passages(
+    max_passages: int = 200,
+    min_chars: int = 80,
+    cache_path: str = "runs/wikitext2_test_passages.json",
+) -> list[str]:
+    """Load the first `max_passages` non-header passages from WikiText-2-raw-v1 test split.
+
+    Uses the public Hugging Face Datasets Server JSON endpoint (zero extra pip deps) and
+    caches passages locally under `runs/` for deterministic offline re-evaluation.
+    """
+    cpath = Path(cache_path)
+    if cpath.is_file():
+        cached = json.loads(cpath.read_text(encoding="utf-8"))
+        if isinstance(cached, list) and len(cached) >= max_passages:
+            return [str(x) for x in cached[:max_passages]]
+
+    passages: list[str] = []
+    offset = 0
+    page_size = 100
+    while len(passages) < max_passages and offset < 4000:
+        url = (
+            "https://datasets-server.huggingface.co/rows"
+            f"?dataset=Salesforce/wikitext&config=wikitext-2-raw-v1&split=test"
+            f"&offset={offset}&length={page_size}"
+        )
+        with urllib.request.urlopen(url, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        rows = payload.get("rows", [])
+        if not rows:
+            break
+        for r in rows:
+            txt = str(r.get("row", {}).get("text", "")).strip()
+            if len(txt) >= min_chars and not txt.startswith("="):
+                passages.append(txt)
+                if len(passages) >= max_passages:
+                    break
+        offset += page_size
+
+    cpath.parent.mkdir(parents=True, exist_ok=True)
+    cpath.write_text(json.dumps(passages, indent=2, ensure_ascii=False), encoding="utf-8")
+    return passages[:max_passages]
+
+
 @torch.inference_mode()
 def evaluate_corpus_ppl(
     controller: PlasticModelController,
@@ -66,6 +110,7 @@ def evaluate_corpus_ppl(
     texts: list[str],
     mode: str,
     batch_size: int = 8,
+    max_seq_tokens: int = 384,
 ) -> dict[str, float]:
     """Evaluate exact token-weighted Perplexity using length-sorted mini-batches."""
     model = controller.model
@@ -76,7 +121,7 @@ def evaluate_corpus_ppl(
         pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
     pad_id = int(pad_id)
 
-    encoded = [tokenizer.encode(t, add_special_tokens=False) for t in texts]
+    encoded = [tokenizer.encode(t, add_special_tokens=False)[:max_seq_tokens] for t in texts]
     encoded = [seq for seq in encoded if len(seq) >= 2]
     encoded.sort(key=len)
 
@@ -99,15 +144,18 @@ def evaluate_corpus_ppl(
             attention_mask = attention_mask.to(device)
             logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
             shift_labels = input_ids[:, 1:].masked_fill(attention_mask[:, 1:] == 0, -100)
-            valid_mask = shift_labels.ne(-100)
-            n_pred = int(valid_mask.sum().item())
-            if n_pred > 0:
-                valid_logits = logits[:, :-1, :][valid_mask].float()
-                valid_targets = shift_labels[valid_mask]
-                batch_nll = F.cross_entropy(valid_logits, valid_targets, reduction="sum")
-                total_nll += float(batch_nll.item())
-                total_tokens += n_pred
-            del logits
+            for row in range(len(chunk)):
+                row_lbl = shift_labels[row]
+                row_mask = row_lbl.ne(-100)
+                n_pred = int(row_mask.sum().item())
+                if n_pred > 0:
+                    row_logits = logits[row, :-1, :][row_mask].float()
+                    row_targets = row_lbl[row_mask]
+                    row_nll = F.cross_entropy(row_logits, row_targets, reduction="sum")
+                    total_nll += float(row_nll.item())
+                    total_tokens += n_pred
+                    del row_logits
+            del logits, input_ids, attention_mask
 
     mean_nll = total_nll / max(1, total_tokens)
     return {
@@ -122,6 +170,7 @@ def run_perplexity_eval(
     twin_a_weights: str = "runs/twin_divergence/twin_A/plastic_weights.pt",
     twin_b_weights: str = "runs/twin_divergence/twin_B/plastic_weights.pt",
     model_name: str = "Qwen/Qwen3-1.7B-Base",
+    wikitext2_passages: int = 200,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -136,6 +185,10 @@ def run_perplexity_eval(
     t0 = time.time()
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
+
+    wt2_texts: list[str] = []
+    if wikitext2_passages > 0:
+        wt2_texts = load_wikitext2_test_passages(max_passages=wikitext2_passages)
 
     model, tokenizer, runtime_info = load_base_model_and_tokenizer(
         model_name=model_name,
@@ -152,7 +205,7 @@ def run_perplexity_eval(
         comb_nll = (en["mean_nll"] * en["tokens"] + ja["mean_nll"] * ja["tokens"]) / max(
             1, en["tokens"] + ja["tokens"]
         )
-        return {
+        out = {
             "english": en,
             "japanese": ja,
             "combined": {
@@ -162,6 +215,11 @@ def run_perplexity_eval(
                 "passages": en["passages"] + ja["passages"],
             },
         }
+        if wt2_texts:
+            out["wikitext2_test"] = evaluate_corpus_ppl(
+                controller, tokenizer, wt2_texts, mode=mode, batch_size=2
+            )
+        return out
 
     base_res = _eval_all("base")
 
@@ -186,6 +244,13 @@ def run_perplexity_eval(
             "combined": _rel_delta(twin_b_res["combined"]["perplexity"], base_res["combined"]["perplexity"]),
         },
     }
+    if wt2_texts:
+        deltas["twin_A_vs_base_pct"]["wikitext2_test"] = _rel_delta(
+            twin_a_res["wikitext2_test"]["perplexity"], base_res["wikitext2_test"]["perplexity"]
+        )
+        deltas["twin_B_vs_base_pct"]["wikitext2_test"] = _rel_delta(
+            twin_b_res["wikitext2_test"]["perplexity"], base_res["wikitext2_test"]["perplexity"]
+        )
 
     report = {
         "experiment": "perplexity_eval",
@@ -216,19 +281,41 @@ def run_perplexity_eval(
 def _render_markdown(report: dict[str, Any]) -> str:
     r = report["results"]
     d = report["relative_ppl_delta_pct"]
+    has_wt2 = "wikitext2_test" in r["base"]
     lines = [
         "# NeuroPlastic-Core — General Language Perplexity Retention",
         "",
         f"- **Model**: `{report['runtime']['model_name']}` ({report['runtime']['dtype']} on `{report['runtime']['device']}`)",
-        f"- **Corpus**: 20 general English passages ({r['base']['english']['tokens']} tokens) + 10 general Japanese passages ({r['base']['japanese']['tokens']} tokens), zero overlap with `SurvivalEnv`.",
-        "",
-        "| Organism | English PPL | Delta vs Base | Japanese PPL | Delta vs Base | Combined PPL | Delta vs Base |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
-        f"| Frozen Base | `{r['base']['english']['perplexity']:.2f}` | `0.00%` | `{r['base']['japanese']['perplexity']:.2f}` | `0.00%` | `{r['base']['combined']['perplexity']:.2f}` | `0.00%` |",
-        f"| Twin A (Env A: Sanctuary) | `{r['twin_A']['english']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['english']:+.2f}%` | `{r['twin_A']['japanese']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['japanese']:+.2f}%` | `{r['twin_A']['combined']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['combined']:+.2f}%` |",
-        f"| Twin B (Env B: Frontier) | `{r['twin_B']['english']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['english']:+.2f}%` | `{r['twin_B']['japanese']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['japanese']:+.2f}%` | `{r['twin_B']['combined']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['combined']:+.2f}%` |",
-        "",
+        f"- **Micro-Probe Corpus**: 20 general English passages ({r['base']['english']['tokens']} tokens) + 10 general Japanese passages ({r['base']['japanese']['tokens']} tokens), zero overlap with `SurvivalEnv`.",
     ]
+    if has_wt2:
+        wt = r["base"]["wikitext2_test"]
+        lines.append(
+            f"- **Standard Public Dataset**: `Salesforce/wikitext` (`wikitext-2-raw-v1`, test split, first {wt['passages']} passages, {wt['tokens']} tokens)."
+        )
+    lines.extend([""])
+    if has_wt2:
+        lines.extend(
+            [
+                "| Organism | WikiText-2 Test PPL | Delta vs Base | English PPL (20) | Japanese PPL (10) | Micro Combined PPL | Delta vs Base |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+                f"| Frozen Base | `{r['base']['wikitext2_test']['perplexity']:.2f}` | `0.00%` | `{r['base']['english']['perplexity']:.2f}` | `{r['base']['japanese']['perplexity']:.2f}` | `{r['base']['combined']['perplexity']:.2f}` | `0.00%` |",
+                f"| Twin A (Env A: Sanctuary) | `{r['twin_A']['wikitext2_test']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['wikitext2_test']:+.2f}%` | `{r['twin_A']['english']['perplexity']:.2f}` | `{r['twin_A']['japanese']['perplexity']:.2f}` | `{r['twin_A']['combined']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['combined']:+.2f}%` |",
+                f"| Twin B (Env B: Frontier) | `{r['twin_B']['wikitext2_test']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['wikitext2_test']:+.2f}%` | `{r['twin_B']['english']['perplexity']:.2f}` | `{r['twin_B']['japanese']['perplexity']:.2f}` | `{r['twin_B']['combined']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['combined']:+.2f}%` |",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "| Organism | English PPL | Delta vs Base | Japanese PPL | Delta vs Base | Combined PPL | Delta vs Base |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+                f"| Frozen Base | `{r['base']['english']['perplexity']:.2f}` | `0.00%` | `{r['base']['japanese']['perplexity']:.2f}` | `0.00%` | `{r['base']['combined']['perplexity']:.2f}` | `0.00%` |",
+                f"| Twin A (Env A: Sanctuary) | `{r['twin_A']['english']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['english']:+.2f}%` | `{r['twin_A']['japanese']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['japanese']:+.2f}%` | `{r['twin_A']['combined']['perplexity']:.2f}` | `{d['twin_A_vs_base_pct']['combined']:+.2f}%` |",
+                f"| Twin B (Env B: Frontier) | `{r['twin_B']['english']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['english']:+.2f}%` | `{r['twin_B']['japanese']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['japanese']:+.2f}%` | `{r['twin_B']['combined']['perplexity']:.2f}` | `{d['twin_B_vs_base_pct']['combined']:+.2f}%` |",
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 
@@ -237,6 +324,7 @@ def main() -> None:
     parser.add_argument("--twin-a", type=str, default="runs/twin_divergence/twin_A/plastic_weights.pt")
     parser.add_argument("--twin-b", type=str, default="runs/twin_divergence/twin_B/plastic_weights.pt")
     parser.add_argument("--model-name", type=str, default="Qwen/Qwen3-1.7B-Base")
+    parser.add_argument("--wikitext2-passages", type=int, default=200)
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
@@ -246,6 +334,7 @@ def main() -> None:
         twin_a_weights=args.twin_a,
         twin_b_weights=args.twin_b,
         model_name=args.model_name,
+        wikitext2_passages=args.wikitext2_passages,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,

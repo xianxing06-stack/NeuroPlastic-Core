@@ -16,6 +16,7 @@ import json
 import math
 import os
 import random
+import re
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -292,7 +293,7 @@ class NeuroPlasticOrganism:
                 )
             raw_text = self.tokenizer.decode(gen_ids[0, prompt_len:], skip_special_tokens=True)
             utt = sanitize_utterance(raw_text)
-            if not utt:
+            if not utt or not re.search(r"[a-zA-Z0-9\u3040-\u30ff\u4e00-\u9fff]", utt):
                 return ".", True
             return utt, False
         finally:
@@ -471,7 +472,8 @@ class NeuroPlasticOrganism:
         hb = int(self.state["heartbeat"])
         self.state["updated_at"] = self._now_iso()
         self.state["reward_history"].append(round(float(reward), 4))
-        self.stream_turns.append((turn.event_text, turn.utterance))
+        if not turn.empty_fallback:
+            self.stream_turns.append((turn.event_text, turn.utterance))
 
         added_to_replay = False
         if not turn.empty_fallback:

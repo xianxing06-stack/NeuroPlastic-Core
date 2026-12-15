@@ -17,6 +17,7 @@ import gc
 import inspect
 import math
 import random
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -88,13 +89,111 @@ class SleepConfig:
     max_utterance_tokens: int = 64
     enable_kl_anchors: bool = True
     washout_factor: float = 0.20
+    persist_optimizer: bool = True
+    cache_anchor_logprobs: bool = True
+    anchor_batch_size: int = 8
 
 
 class SleepConsolidator:
-    """Consolidates salient replay memories into the Slow plastic layer with dual KL anchors."""
+    """Consolidates salient replay memories into the Slow plastic layer with dual KL anchors.
+
+    Maintains a persistent per-organism AdamW optimizer across sleep cycles (so consistent
+    environmental gradients accumulate momentum over random seed noise) and caches pre-epoch
+    `base` / `prev_slow` anchor log-probabilities in batched inference mode.
+    """
 
     def __init__(self, config: SleepConfig | None = None) -> None:
         self.config = config or SleepConfig()
+        self._optimizer: torch.optim.Optimizer | None = None
+        self._optimizer_key: tuple[int, tuple[int, ...]] | None = None
+        self._base_logp_cache: OrderedDict[tuple[str, str], torch.Tensor] = OrderedDict()
+        self._base_cache_max_items: int = 96
+
+    def reset_optimizer(self) -> None:
+        """Clear persistent optimizer momentum and cached base anchor distributions."""
+        self._optimizer = None
+        self._optimizer_key = None
+        self._base_logp_cache.clear()
+
+    def _get_or_create_optimizer(
+        self, controller: PlasticModelController, slow_params: list[torch.nn.Parameter]
+    ) -> torch.optim.Optimizer:
+        cfg = self.config
+        gen = int(getattr(controller, "_plastic_generation", 0))
+        opt_key = (gen, tuple(id(p) for p in slow_params))
+        if cfg.persist_optimizer and self._optimizer is not None and self._optimizer_key == opt_key:
+            for group in self._optimizer.param_groups:
+                group["lr"] = cfg.lr_slow
+                group["weight_decay"] = cfg.weight_decay
+            return self._optimizer
+        opt = torch.optim.AdamW(slow_params, lr=cfg.lr_slow, weight_decay=cfg.weight_decay)
+        if cfg.persist_optimizer:
+            self._optimizer = opt
+            self._optimizer_key = opt_key
+        return opt
+
+    @torch.inference_mode()
+    def _compute_batched_anchor_logprobs(
+        self,
+        controller: PlasticModelController,
+        tokenizer: Any,
+        prepared_batches: list[dict[str, torch.Tensor]],
+        indices: list[int],
+        mode: ForwardMode,
+        batch_size: int,
+    ) -> dict[int, torch.Tensor]:
+        """Compute valid-position log-softmax distributions in right-padded eval batches.
+
+        Returns compact CPU FP16 tensors `[n_valid_tokens, V]` to keep 6GB GPU VRAM safe.
+        """
+        if not indices:
+            return {}
+        model = controller.model
+        device = next(model.parameters()).device
+        pad_id = getattr(tokenizer, "pad_token_id", None)
+        if pad_id is None:
+            pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
+        pad_id = int(pad_id)
+
+        was_training = model.training
+        model.eval()
+        results: dict[int, torch.Tensor] = {}
+        bsz = max(1, int(batch_size))
+
+        try:
+            with controller.forward_mode(mode):
+                for start in range(0, len(indices), bsz):
+                    chunk_idx = indices[start : start + bsz]
+                    seqs = [prepared_batches[i]["input_ids"][0] for i in chunk_idx]
+                    lbls = [prepared_batches[i]["labels"][0] for i in chunk_idx]
+                    max_len = max(int(s.shape[0]) for s in seqs)
+
+                    in_ids = torch.full((len(chunk_idx), max_len), pad_id, dtype=torch.long)
+                    attn = torch.zeros((len(chunk_idx), max_len), dtype=torch.long)
+                    for row, seq in enumerate(seqs):
+                        n = int(seq.shape[0])
+                        in_ids[row, :n] = seq.cpu()
+                        attn[row, :n] = 1
+
+                    in_ids = in_ids.to(device)
+                    attn = attn.to(device)
+                    logits = model(input_ids=in_ids, attention_mask=attn).logits
+
+                    for row, orig_i in enumerate(chunk_idx):
+                        n = int(seqs[row].shape[0])
+                        item_logits = logits[row : row + 1, :n, :]
+                        item_labels = lbls[row].unsqueeze(0).to(device)
+                        valid_logits, _ = extract_valid_shifted_logits_and_targets(
+                            item_logits, item_labels
+                        )
+                        if valid_logits.shape[0] > 0:
+                            lp = F.log_softmax(valid_logits.float(), dim=-1).clamp_min(-50.0)
+                            results[orig_i] = lp.to(dtype=torch.float16, device="cpu").detach()
+                    del logits, in_ids, attn
+        finally:
+            if was_training:
+                model.train()
+        return results
 
     def consolidate(
         self,
@@ -127,9 +226,7 @@ class SleepConsolidator:
         controller.snapshot_prev_slow()
         controller.set_trainable("sleep")
         slow_params = controller.slow_parameters()
-        optimizer = torch.optim.AdamW(
-            slow_params, lr=cfg.lr_slow, weight_decay=cfg.weight_decay
-        )
+        optimizer = self._get_or_create_optimizer(controller, slow_params)
 
         total_loss = 0.0
         total_reward_ce = 0.0
@@ -145,6 +242,61 @@ class SleepConsolidator:
         prev_use_cache = getattr(getattr(model, "config", None), "use_cache", None)
         if prev_use_cache is not None:
             model.config.use_cache = False
+
+        # Pre-tokenize all replay items once and pre-compute base/prev_slow anchor distributions
+        # in batched eval mode before entering the gradient-checkpointed epoch loop.
+        prepared_batches: list[dict[str, torch.Tensor]] = [
+            build_masked_utterance_tensors(
+                tokenizer=tokenizer,
+                context_text=item.context_text,
+                utterance_text=item.utterance_text,
+                device=device,
+                max_context_tokens=cfg.max_context_tokens,
+                max_utterance_tokens=cfg.max_utterance_tokens,
+            )
+            for item in replay_items
+        ]
+        cached_base_lps: dict[int, torch.Tensor] = {}
+        cached_prev_lps: dict[int, torch.Tensor] = {}
+
+        if cfg.enable_kl_anchors and cfg.cache_anchor_logprobs:
+            missing_base_indices: list[int] = []
+            item_keys: list[tuple[str, str]] = []
+            for i, item in enumerate(replay_items):
+                key = (item.context_text, item.utterance_text)
+                item_keys.append(key)
+                if key in self._base_logp_cache:
+                    self._base_logp_cache.move_to_end(key)
+                    cached_base_lps[i] = self._base_logp_cache[key]
+                else:
+                    missing_base_indices.append(i)
+
+            if missing_base_indices:
+                computed_base = self._compute_batched_anchor_logprobs(
+                    controller=controller,
+                    tokenizer=tokenizer,
+                    prepared_batches=prepared_batches,
+                    indices=missing_base_indices,
+                    mode="base",
+                    batch_size=cfg.anchor_batch_size,
+                )
+                for i, lp_cpu in computed_base.items():
+                    key = item_keys[i]
+                    cached_base_lps[i] = lp_cpu
+                    self._base_logp_cache[key] = lp_cpu
+                    self._base_logp_cache.move_to_end(key)
+                    while len(self._base_logp_cache) > self._base_cache_max_items:
+                        self._base_logp_cache.popitem(last=False)
+
+            cached_prev_lps = self._compute_batched_anchor_logprobs(
+                controller=controller,
+                tokenizer=tokenizer,
+                prepared_batches=prepared_batches,
+                indices=list(range(len(replay_items))),
+                mode="prev_slow",
+                batch_size=cfg.anchor_batch_size,
+            )
+
         model.train()
 
         try:
@@ -152,21 +304,15 @@ class SleepConsolidator:
             accum_counter = 0
 
             for _epoch in range(cfg.epochs):
-                epoch_items = list(replay_items)
-                rng.shuffle(epoch_items)
-                n_epoch = len(epoch_items)
+                epoch_order = list(range(len(replay_items)))
+                rng.shuffle(epoch_order)
+                n_epoch = len(epoch_order)
 
-                for idx, item in enumerate(epoch_items):
+                for idx, item_idx in enumerate(epoch_order):
+                    item = replay_items[item_idx]
                     window_start = (idx // cfg.grad_accum_steps) * cfg.grad_accum_steps
                     window_size = min(cfg.grad_accum_steps, n_epoch - window_start)
-                    batch = build_masked_utterance_tensors(
-                        tokenizer=tokenizer,
-                        context_text=item.context_text,
-                        utterance_text=item.utterance_text,
-                        device=device,
-                        max_context_tokens=cfg.max_context_tokens,
-                        max_utterance_tokens=cfg.max_utterance_tokens,
-                    )
+                    batch = prepared_batches[item_idx]
                     input_ids = batch["input_ids"]
                     attention_mask = batch["attention_mask"]
                     labels = batch["labels"]
@@ -174,28 +320,36 @@ class SleepConsolidator:
                     log_p_base: torch.Tensor | None = None
                     log_p_prev: torch.Tensor | None = None
                     if cfg.enable_kl_anchors:
-                        with torch.no_grad():
-                            with controller.forward_mode("base"):
-                                base_logits = model(
-                                    input_ids=input_ids,
-                                    attention_mask=attention_mask,
-                                ).logits
-                                base_valid, _ = extract_valid_shifted_logits_and_targets(
-                                    base_logits, labels
-                                )
-                                log_p_base = F.log_softmax(base_valid.float(), dim=-1).detach()
-                                del base_logits, base_valid
+                        if cfg.cache_anchor_logprobs and item_idx in cached_base_lps and item_idx in cached_prev_lps:
+                            log_p_base = F.log_softmax(
+                                cached_base_lps[item_idx].to(device=device, dtype=torch.float32), dim=-1
+                            )
+                            log_p_prev = F.log_softmax(
+                                cached_prev_lps[item_idx].to(device=device, dtype=torch.float32), dim=-1
+                            )
+                        else:
+                            with torch.no_grad():
+                                with controller.forward_mode("base"):
+                                    base_logits = model(
+                                        input_ids=input_ids,
+                                        attention_mask=attention_mask,
+                                    ).logits
+                                    base_valid, _ = extract_valid_shifted_logits_and_targets(
+                                        base_logits, labels
+                                    )
+                                    log_p_base = F.log_softmax(base_valid.float(), dim=-1).detach()
+                                    del base_logits, base_valid
 
-                            with controller.forward_mode("prev_slow"):
-                                prev_logits = model(
-                                    input_ids=input_ids,
-                                    attention_mask=attention_mask,
-                                ).logits
-                                prev_valid, _ = extract_valid_shifted_logits_and_targets(
-                                    prev_logits, labels
-                                )
-                                log_p_prev = F.log_softmax(prev_valid.float(), dim=-1).detach()
-                                del prev_logits, prev_valid
+                                with controller.forward_mode("prev_slow"):
+                                    prev_logits = model(
+                                        input_ids=input_ids,
+                                        attention_mask=attention_mask,
+                                    ).logits
+                                    prev_valid, _ = extract_valid_shifted_logits_and_targets(
+                                        prev_logits, labels
+                                    )
+                                    log_p_prev = F.log_softmax(prev_valid.float(), dim=-1).detach()
+                                    del prev_logits, prev_valid
 
                     with controller.forward_mode("slow_only"):
                         cur_logits = model(
@@ -213,14 +367,19 @@ class SleepConsolidator:
                             cur_valid, _ = extract_valid_shifted_logits_and_targets(
                                 cur_logits, labels
                             )
-                            log_p_cur = F.log_softmax(cur_valid.float(), dim=-1)
-                            kl_prev = exact_kl_divergence(log_p_cur, log_p_prev)
-                            kl_base = exact_kl_divergence(log_p_cur, log_p_base)
-                            sleep_loss = (
-                                reward_ce_loss
-                                + cfg.kl_prev_weight * kl_prev
-                                + cfg.kl_base_weight * kl_base
-                            )
+                            if cur_valid.shape[0] > 0:
+                                log_p_cur = F.log_softmax(cur_valid.float(), dim=-1)
+                                kl_prev = exact_kl_divergence(log_p_cur, log_p_prev)
+                                kl_base = exact_kl_divergence(log_p_cur, log_p_base)
+                                sleep_loss = (
+                                    reward_ce_loss
+                                    + cfg.kl_prev_weight * kl_prev
+                                    + cfg.kl_base_weight * kl_base
+                                )
+                            else:
+                                kl_prev = torch.tensor(0.0, device=device)
+                                kl_base = torch.tensor(0.0, device=device)
+                                sleep_loss = reward_ce_loss
                         else:
                             kl_prev = torch.tensor(0.0, device=device)
                             kl_base = torch.tensor(0.0, device=device)
@@ -247,7 +406,7 @@ class SleepConsolidator:
 
                     del sleep_loss, reward_ce_loss, kl_prev, kl_base, log_p_base, log_p_prev
 
-                    is_last = idx == len(epoch_items) - 1
+                    is_last = idx == n_epoch - 1
                     if accum_counter >= cfg.grad_accum_steps or is_last:
                         grads_finite = all(
                             torch.isfinite(p.grad).all().item()
@@ -282,6 +441,11 @@ class SleepConsolidator:
             completed_ok = not nan_detected
         finally:
             optimizer.zero_grad(set_to_none=True)
+            if nan_detected:
+                self.reset_optimizer()
+            cached_prev_lps.clear()
+            cached_base_lps.clear()
+            prepared_batches.clear()
             controller.clear_prev_slow()
             controller.set_trainable("none")
             if washout_fast and completed_ok and n_updates > 0:

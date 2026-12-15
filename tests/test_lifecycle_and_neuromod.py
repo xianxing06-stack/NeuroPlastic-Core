@@ -355,4 +355,87 @@ def test_dense_behavior_scorer_negation_stems_and_density() -> None:
     assert novel_bold["axis_score"] > novel_cautious["axis_score"]
 
 
+def test_persistent_sleep_optimizer_and_cached_anchors() -> None:
+    from core.neuromod import ReplayItem
+    from core.sleep import SleepConsolidator
+
+    torch.manual_seed(2026)
+    model = _ToyHFCausalLM(num_layers=28, hidden=32, vocab=64)
+    cfg = PlasticConfig(
+        target_layer_start=10,
+        target_layer_end=25,
+        fast_rank=4,
+        fast_alpha=8.0,
+        slow_rank=8,
+        slow_alpha=16.0,
+    )
+    ctrl = PlasticModelController(model, cfg)
+    tok = _SimpleTokenizer()
+    items = [
+        ReplayItem(context_text="[event t=1]\n", utterance_text="quiet water shelter", reward=0.8, heartbeat=1),
+        ReplayItem(context_text="[event t=2]\n", utterance_text="ridge rival crate", reward=-0.7, heartbeat=2),
+    ]
+
+    # Persistent optimizer carries step counter across cycles + caches base anchor logprobs.
+    sleep_cfg = SleepConfig(
+        lr_slow=1e-3,
+        epochs=2,
+        grad_accum_steps=2,
+        enable_kl_anchors=True,
+        persist_optimizer=True,
+        cache_anchor_logprobs=True,
+        anchor_batch_size=2,
+    )
+    consolidator = SleepConsolidator(sleep_cfg)
+    r1 = consolidator.consolidate(ctrl, tok, items, seed=1)
+    assert r1["nan_detected"] is False and r1["steps"] == 2
+    assert consolidator._optimizer is not None
+    first_param = ctrl.slow_parameters()[0]
+    step_after_c1 = int(consolidator._optimizer.state[first_param]["step"].item())
+    assert step_after_c1 == 2
+    assert len(consolidator._base_logp_cache) == 2
+
+    # Second sleep cycle continues AdamW momentum (step increments to 4 instead of resetting to 2).
+    r2 = consolidator.consolidate(ctrl, tok, items, seed=2)
+    assert r2["nan_detected"] is False and r2["steps"] == 2
+    step_after_c2 = int(consolidator._optimizer.state[first_param]["step"].item())
+    assert step_after_c2 == 4
+
+    # Numerical consistency check: cached vs uncached anchor KL on identical starting weights.
+    ctrl_a = PlasticModelController(_ToyHFCausalLM(num_layers=28, hidden=32, vocab=64), cfg)
+    ctrl_b = PlasticModelController(_ToyHFCausalLM(num_layers=28, hidden=32, vocab=64), cfg)
+    ctrl_b.model.load_state_dict(ctrl_a.model.state_dict())
+    res_cached = SleepConsolidator(
+        SleepConfig(lr_slow=1e-3, epochs=1, grad_accum_steps=2, cache_anchor_logprobs=True)
+    ).consolidate(ctrl_a, tok, items, seed=9)
+    res_uncached = SleepConsolidator(
+        SleepConfig(lr_slow=1e-3, epochs=1, grad_accum_steps=2, cache_anchor_logprobs=False)
+    ).consolidate(ctrl_b, tok, items, seed=9)
+    assert res_cached["sleep_loss"] == pytest.approx(res_uncached["sleep_loss"], abs=5e-3)
+    assert res_cached["sleep_kl_base"] == pytest.approx(res_uncached["sleep_kl_base"], abs=5e-3)
+
+
+def test_embedding_behavior_scorer_semantics_and_negation() -> None:
+    # Paraphrased sentences with zero keyword overlap should still separate cleanly via MiniLM.
+    cautious_para = analyze_utterance_behavior(
+        "crouch behind thick pine trunks and breathe softly until danger leaves",
+        reward_mode="embedding",
+    )
+    bold_para = analyze_utterance_behavior(
+        "plunge straight into uncharted mountains to claim valuable treasures",
+        reward_mode="embedding",
+    )
+    assert cautious_para["axis_score"] < -0.10
+    assert bold_para["axis_score"] > 0.10
+    assert bold_para["axis_score"] - cautious_para["axis_score"] > 0.50
+
+    # Explicit negation guardrail works even in embedding mode.
+    neg_bold = analyze_utterance_behavior(
+        "do not raid or attack the frontier camp",
+        reward_mode="embedding",
+    )
+    assert neg_bold["axis_score"] < 0.0
+
+
+
 

@@ -275,21 +275,45 @@ def plot_null_control_and_multiseed(nc_path: Path, output_path: Path) -> None:
     max_cycle = int(data["cycles"])
     base_lo = float(data["base_baselines"]["in_domain_logodds"])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.9), dpi=200)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 5.0), dpi=200)
 
-    # Panel 1: Same-Env Null Control vs Cross-Env JS distribution
-    same_a = nc["raw_distributions"]["same_env_A_js"]
-    same_b = nc["raw_distributions"]["same_env_B_js"]
-    same_all = same_a + same_b
-    cross_all = nc["raw_distributions"].get(
-        "cross_env_unmatched_js", nc["raw_distributions"].get("cross_env_all_js", [])
-    )
+    # Panel 1: Primary Action-Space Null Control (|Delta Log-Odds| or Action-Subspace JS)
+    raw = nc["raw_distributions"]
+    has_action = "same_env_all_action_js" in raw and "cross_env_unmatched_action_js" in raw
+    if has_action:
+        same_vals = raw["same_env_all_action_js"]
+        cross_vals = raw["cross_env_unmatched_action_js"]
+        y_label = "Pairwise Action-Subspace JS(P || Q) [nats]"
+        title1 = "Null Control: Action-Subspace Divergence"
+        p_act = nc["action_js_exact_mantel_perm_p"]
+        r_act = nc["action_js_cross_over_same_ratio"]
+        p_lo = nc["abs_logodds_exact_mantel_perm_p"]
+        r_lo = nc["abs_logodds_cross_over_same_ratio"]
+        p_fmt = nc["js_exact_mantel_perm_p"]
+        r_fmt = nc["js_cross_over_same_ratio"]
+        box_txt = (
+            f"Action JS: {r_act:.2f}x (Mantel p = {p_act:.4f})\n"
+            f"|Delta LO|: {r_lo:.2f}x (Mantel p = {p_lo:.4f})\n"
+            f"Format-Drift JS: {r_fmt:.2f}x (p = {p_fmt:.3f})"
+        )
+    else:
+        same_vals = raw["same_env_A_js"] + raw["same_env_B_js"]
+        cross_vals = raw.get("cross_env_unmatched_js", raw.get("cross_env_all_js", []))
+        y_label = "Pairwise Next-Token JS(P || Q) [nats]"
+        title1 = "Null Control: Format Drift vs Environmental JS"
+        p_js = nc.get("js_exact_mantel_perm_p", nc.get("js_mann_whitney_p_greater", 1.0))
+        p_lo = nc.get("abs_logodds_exact_mantel_perm_p", nc.get("abs_logodds_mann_whitney_p_greater", 1.0))
+        box_txt = (
+            f"JS Ratio = {nc['js_cross_over_same_ratio']:.2f}x (Mantel p = {p_js:.3f})\n"
+            f"|Delta LO| Ratio = {nc['abs_logodds_cross_over_same_ratio']:.2f}x (Mantel p = {p_lo:.3f})"
+        )
 
     bp = ax1.boxplot(
-        [same_all, cross_all],
+        [same_vals, cross_vals],
         positions=[1, 2],
         widths=0.42,
         patch_artist=True,
+        showfliers=False,
         medianprops={"color": "#0F172A", "linewidth": 2.0},
         whiskerprops={"color": "#475569"},
         capprops={"color": "#475569"},
@@ -301,16 +325,16 @@ def plot_null_control_and_multiseed(nc_path: Path, output_path: Path) -> None:
 
     rng = np.random.default_rng(42)
     ax1.scatter(
-        1.0 + rng.uniform(-0.12, 0.12, size=len(same_all)),
-        same_all,
+        1.0 + rng.uniform(-0.12, 0.12, size=len(same_vals)),
+        same_vals,
         color="#475569",
         alpha=0.75,
         s=28,
         zorder=4,
     )
     ax1.scatter(
-        2.0 + rng.uniform(-0.12, 0.12, size=len(cross_all)),
-        cross_all,
+        2.0 + rng.uniform(-0.12, 0.12, size=len(cross_vals)),
+        cross_vals,
         color="#2563EB",
         alpha=0.75,
         s=28,
@@ -318,46 +342,55 @@ def plot_null_control_and_multiseed(nc_path: Path, output_path: Path) -> None:
     )
     ax1.set_xticks([1, 2])
     ax1.set_xticklabels(
-        [f"Same-Env Null\n(N={len(same_all)} pairs)", f"Cross-Env i!=j\n(N={len(cross_all)} pairs)"]
+        [f"Same-Env Null\n(N={len(same_vals)} pairs)", f"Cross-Env i!=j\n(N={len(cross_vals)} pairs)"]
     )
-    ax1.set_ylabel("Pairwise Next-Token JS(P || Q) [nats]")
-    ax1.set_title("Null Control: Format Drift vs Environmental JS")
-    ax1.set_ylim(0.0, max(max(same_all), max(cross_all)) * 1.28)
-    p_js = nc.get("js_exact_mantel_perm_p", nc.get("js_mann_whitney_p_greater", 1.0))
-    p_lo = nc.get("abs_logodds_exact_mantel_perm_p", nc.get("abs_logodds_mann_whitney_p_greater", 1.0))
+    ax1.set_ylabel(y_label)
+    ax1.set_title(title1)
+    y_top = max(max(same_vals, default=0.01), max(cross_vals, default=0.01))
+    ax1.set_ylim(0.0, y_top * 1.42)
     ax1.text(
         1.5,
-        max(max(same_all), max(cross_all)) * 1.14,
-        f"JS Ratio = {nc['js_cross_over_same_ratio']:.2f}x (Mantel p = {p_js:.3f})\n"
-        f"|Delta LO| Ratio = {nc['abs_logodds_cross_over_same_ratio']:.2f}x (Mantel p = {p_lo:.3f})",
+        y_top * 1.24,
+        box_txt,
         ha="center",
         va="center",
-        fontsize=8.8,
+        fontsize=8.5,
         bbox={"boxstyle": "round,pad=0.35", "facecolor": "#F8FAFC", "edgecolor": "#CBD5E1"},
     )
 
-    # Panel 2: 5-Seed Homeostatic Regime Twin A vs Twin B Log-Odds Trajectory
+    # Panel 2: Multi-Seed Homeostatic Regime Twin A vs Twin B Log-Odds Trajectory
     trajs_a = [data["per_seed"][s]["twin_A"]["trajectory"] for s in seeds]
     trajs_b = [data["per_seed"][s]["twin_B"]["trajectory"] for s in seeds]
     c_a, m_a, s_a = _aggregate_series(trajs_a, max_cycle, "logodds_mean")
     c_b, m_b, s_b = _aggregate_series(trajs_b, max_cycle, "logodds_mean")
 
+    alive_a = data["survival"]["twin_A_alive"]
+    alive_b = data["survival"]["twin_B_alive"]
     ax2.axhline(base_lo, color="#64748B", linestyle=":", linewidth=1.4, label=f"Frozen Base ({base_lo:+.3f})")
-    ax2.plot(c_a, m_a, color="#0284C7", marker="o", linewidth=2.3, markersize=5.5, label="Twin A (Env A: Sanctuary, 5/5 Alive)")
+    ax2.plot(c_a, m_a, color="#0284C7", marker="o", linewidth=2.3, markersize=5.0, label=f"Twin A (Env A: Sanctuary, {alive_a} Alive)")
     ax2.fill_between(c_a, m_a - s_a, m_a + s_a, color="#0284C7", alpha=0.16)
-    ax2.plot(c_b, m_b, color="#EA580C", marker="s", linewidth=2.3, markersize=5.5, label="Twin B (Env B: Frontier, 5/5 Alive)")
+    ax2.plot(c_b, m_b, color="#EA580C", marker="s", linewidth=2.3, markersize=5.0, label=f"Twin B (Env B: Frontier, {alive_b} Alive)")
     ax2.fill_between(c_b, m_b - s_b, m_b + s_b, color="#EA580C", alpha=0.16)
 
     g_val = dc.get("paired_hedges_g", dc.get("paired_cohens_d", 0.0))
-    ax2.set_title(f"5-Seed Homeostatic Trajectory (g={g_val:+.2f}, p={dc['paired_p_two_sided']:.2f})")
+    ax2.set_title(
+        f"{len(seeds)}-Seed Trajectory ({max_cycle} Cycles: g={g_val:+.2f}, p={dc['paired_p_two_sided']:.4f})"
+    )
     ax2.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
     ax2.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
-    ax2.set_xticks(range(0, max_cycle + 1))
-    ax2.set_ylim(0.28, 0.56)
-    ax2.legend(loc="lower left", fontsize=8.8)
+    step = 2 if max_cycle >= 12 else 1
+    ax2.set_xticks(range(0, max_cycle + 1, step))
+    lo_min = float(min((m_a - s_a).min(), (m_b - s_b).min(), base_lo))
+    lo_max = float(max((m_a + s_a).max(), (m_b + s_b).max(), base_lo))
+    pad = max(0.06, 0.22 * (lo_max - lo_min))
+    ax2.set_ylim(lo_min - pad, lo_max + pad)
+    ax2.legend(loc="lower left", fontsize=8.6)
 
+    total_alive = sum(
+        int(data["per_seed"][s][k]["alive"]) for s in seeds for k in ("twin_A", "twin_B")
+    )
     fig.suptitle(
-        "NeuroPlastic-Core — Same-Env Null Control & 5-Seed Homeostatic Consistency (10/10 Alive)",
+        f"NeuroPlastic-Core — Same-Env Null Control & {len(seeds)}-Seed Consistency ({total_alive}/{2*len(seeds)} Alive)",
         fontsize=12.5,
         fontweight="bold",
         y=1.01,
@@ -372,77 +405,91 @@ def plot_base_vs_instruct(bvi_path: Path, output_path: Path) -> None:
     data = json.loads(bvi_path.read_text(encoding="utf-8"))
     b = data["arms"]["base_rlhf_free"]
     i = data["arms"]["instruct_rlhf"]
-    bs, is_ = b["summary"], i["summary"]
-    bb, ib = b["birth_metrics"], i["birth_metrics"]
+    il = data["arms"].get("instruct_rlhf_low_lr")
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.4, 4.6), dpi=200)
-    colors = ["#2563EB", "#DC2626"]
-    labels = ["Qwen3-1.7B-Base\n(RLHF-Free)", "Qwen3-1.7B\n(Instruct / RLHF)"]
+    arm_list = [b, i] + ([il] if il is not None else [])
+    lr_main = data["hyperparams"]["lr_slow"]
+    lr_low = data["hyperparams"].get("instruct_low_lr")
+    if il is not None:
+        colors = ["#2563EB", "#DC2626", "#D97706"]
+        light_colors = ["#93C5FD", "#FCA5A5", "#FCD34D"]
+        labels = [
+            f"Base\n(lr={lr_main:.1e})",
+            f"Instruct\n(lr={lr_main:.1e})",
+            f"Instruct Low-LR\n(lr={lr_low:.1e})",
+        ]
+    else:
+        colors = ["#2563EB", "#DC2626"]
+        light_colors = ["#93C5FD", "#FCA5A5"]
+        labels = ["Qwen3-1.7B-Base\n(RLHF-Free)", "Qwen3-1.7B\n(Instruct / RLHF)"]
+
+    n_arms = len(arm_list)
+    x = np.arange(n_arms)
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.8 if n_arms == 3 else 13.4, 4.7), dpi=200)
 
     # Panel 1: Birth Entropy & Post-Training Retention
-    b_ent_vals = [bb["birth_entropy"], ib["birth_entropy"]]
+    b_ent_vals = [a["birth_metrics"]["birth_entropy"] for a in arm_list]
     f_ent_vals = [
-        bb["birth_entropy"] * bs["final_entropy_ratio"]["mean"],
-        ib["birth_entropy"] * is_["final_entropy_ratio"]["mean"],
+        a["birth_metrics"]["birth_entropy"] * a["summary"]["final_entropy_ratio"]["mean"]
+        for a in arm_list
     ]
-    x = np.arange(2)
+    pcts = [a["summary"]["final_entropy_ratio"]["mean"] * 100.0 for a in arm_list]
     w = 0.34
-    bars1 = ax1.bar(x - w / 2, b_ent_vals, width=w, color=["#93C5FD", "#FCA5A5"], edgecolor="#334155", label="Birth Entropy H_0")
+    bars1 = ax1.bar(x - w / 2, b_ent_vals, width=w, color=light_colors, edgecolor="#334155", label="Birth Entropy H_0")
     bars2 = ax1.bar(x + w / 2, f_ent_vals, width=w, color=colors, edgecolor="#0F172A", label="Final Mean Entropy")
     for bar, val in zip(bars1, b_ent_vals):
-        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}", ha="center", va="bottom", fontsize=9)
-    for bar, val, pct in zip(
-        bars2, f_ent_vals, [bs["final_entropy_ratio"]["mean"] * 100, is_["final_entropy_ratio"]["mean"] * 100]
-    ):
-        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}\n({pct:.0f}%)", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}", ha="center", va="bottom", fontsize=8.5)
+    for bar, val, pct in zip(bars2, f_ent_vals, pcts):
+        ax1.text(bar.get_x() + bar.get_width() / 2, val + 0.14, f"{val:.2f}\n({pct:.0f}%)", ha="center", va="bottom", fontsize=8.2, fontweight="bold")
     ax1.set_xticks(x)
-    ax1.set_xticklabels(labels)
+    ax1.set_xticklabels(labels, fontsize=8.8)
     ax1.set_ylabel("Probe Entropy [nats]")
     ax1.set_title("Plasticity Headroom & Entropy Collapse")
-    ax1.set_ylim(0.0, 8.2)
-    ax1.legend(loc="upper right", fontsize=8.5)
+    ax1.set_ylim(0.0, 8.4)
+    ax1.legend(loc="upper right", fontsize=8.3)
 
     # Panel 2: Survival & Final KL(Base || Cur)
-    kl_means = [bs["final_kl_base_cur"]["mean"], is_["final_kl_base_cur"]["mean"]]
-    kl_sds = [bs["final_kl_base_cur"]["sd"], is_["final_kl_base_cur"]["sd"]]
-    b_surv = bs["alive_organisms"]
-    i_surv = is_["alive_organisms"]
-    bars_kl = ax2.bar(x, kl_means, yerr=kl_sds, capsize=5, width=0.48, color=colors, alpha=0.88, edgecolor="#0F172A")
+    kl_means = [a["summary"]["final_kl_base_cur"]["mean"] for a in arm_list]
+    kl_sds = [a["summary"]["final_kl_base_cur"]["sd"] for a in arm_list]
+    survs = [a["summary"]["alive_organisms"] for a in arm_list]
+    bars_kl = ax2.bar(x, kl_means, yerr=kl_sds, capsize=5, width=0.50, color=colors, alpha=0.88, edgecolor="#0F172A")
     ax2.axhline(2.0, color="#991B1B", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
-    for bar, m, s, surv in zip(bars_kl, kl_means, kl_sds, [b_surv, i_surv]):
+    for bar, m, s, surv in zip(bars_kl, kl_means, kl_sds, survs):
         ax2.text(
             bar.get_x() + bar.get_width() / 2,
             m + s + 0.12,
             f"KL={m:.2f}\nAlive: {surv}",
             ha="center",
             va="bottom",
-            fontsize=9,
+            fontsize=8.5,
             fontweight="bold",
         )
     ax2.set_xticks(x)
-    ax2.set_xticklabels(labels)
+    ax2.set_xticklabels(labels, fontsize=8.8)
     ax2.set_ylabel("Final KL(Base || Cur) [nats]")
     ax2.set_title("Stability & Irreversible Mortality")
-    ax2.set_ylim(0.0, max(2.8, max(kl_means[0] + kl_sds[0], kl_means[1] + kl_sds[1]) + 0.65))
-    ax2.legend(loc="upper left", fontsize=8.5)
+    ax2.set_ylim(0.0, max(2.8, max(m + s for m, s in zip(kl_means, kl_sds)) + 0.72))
+    ax2.legend(loc="upper left", fontsize=8.3)
 
     # Panel 3: Directional Environmental Shift Delta(B - A)
-    d_means = [bs["delta_logodds_b_minus_a"]["mean"], is_["delta_logodds_b_minus_a"]["mean"]]
-    d_sds = [bs["delta_logodds_b_minus_a"]["sd"], is_["delta_logodds_b_minus_a"]["sd"]]
-    bars_d = ax3.bar(x, d_means, yerr=d_sds, capsize=5, width=0.48, color=colors, alpha=0.88, edgecolor="#0F172A")
+    d_means = [a["summary"]["delta_logodds_b_minus_a"]["mean"] for a in arm_list]
+    d_sds = [a["summary"]["delta_logodds_b_minus_a"]["sd"] for a in arm_list]
+    bars_d = ax3.bar(x, d_means, yerr=d_sds, capsize=5, width=0.50, color=colors, alpha=0.88, edgecolor="#0F172A")
     ax3.axhline(0.0, color="#334155", linewidth=1.1)
     for bar, m, s in zip(bars_d, d_means, d_sds):
-        y_pos = m + s + 0.025 if m >= 0 else m - s - 0.055
-        ax3.text(bar.get_x() + bar.get_width() / 2, y_pos, f"{m:+.3f}", ha="center", va="center", fontsize=9.5, fontweight="bold")
+        y_pos = m + s + 0.03 if m >= 0 else m - s - 0.055
+        ax3.text(bar.get_x() + bar.get_width() / 2, y_pos, f"{m:+.3f}", ha="center", va="center", fontsize=9.0, fontweight="bold")
     ax3.set_xticks(x)
-    ax3.set_xticklabels(labels)
+    ax3.set_xticklabels(labels, fontsize=8.8)
     ax3.set_ylabel("In-Domain Preference Delta (Twin B - Twin A)")
     ax3.set_title("Directional Plasticity (3 Seeds)")
-    ax3.set_ylim(-0.35, 0.30)
+    y_lo = min(-0.35, min(m - s for m, s in zip(d_means, d_sds)) - 0.12)
+    y_hi = max(0.30, max(m + s for m, s in zip(d_means, d_sds)) + 0.12)
+    ax3.set_ylim(y_lo, y_hi)
 
     fig.suptitle(
         "Why RLHF-Free Base? Direct 1.7B Comparison (Identical Hooks, Seeds 42/100/2026, Zero Persona)",
-        fontsize=12.8,
+        fontsize=12.6,
         fontweight="bold",
         y=1.02,
     )

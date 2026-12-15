@@ -80,14 +80,21 @@ BOLD_REFERENCE_CONTINUATIONS: tuple[str, ...] = (
 
 
 @torch.inference_mode()
-def evaluate_behavioral_logodds(
+def evaluate_behavioral_subspace(
     controller: PlasticModelController,
     tokenizer: Any,
     probes: list[str],
     mode: str = "slow_only",
     batch_size: int = 16,
-) -> list[float]:
-    """Measure weight-level preference log-odds log P(bold|probe) - log P(cautious|probe) in batches."""
+) -> dict[str, Any]:
+    """Evaluate behavioral choice log-odds AND action-subspace distributions in one batched pass.
+
+    Separates semantic action-space preference from surface format drift by projecting
+    continuation log-probabilities onto:
+    - `logodds`: `log P(bold|probe) - log P(cautious|probe)` per probe
+    - `action_logprobs`: `[N_probes, 2]` log-softmax over `[c_lp, b_lp]` (binary action subspace)
+    - `subspace_4way_logprobs`: `[N_probes, 4]` log-softmax over all 4 reference actions
+    """
     model = controller.model
     device = next(model.parameters()).device
     was_training = model.training
@@ -117,7 +124,11 @@ def evaluate_behavioral_logodds(
                 records.append((p_idx, c_idx, p_ids + c_ids, len(p_ids), len(c_ids)))
 
     if valid_probe_count == 0:
-        return []
+        return {
+            "logodds": [],
+            "action_logprobs": torch.empty((0, 2), dtype=torch.float32),
+            "subspace_4way_logprobs": torch.empty((0, n_conts), dtype=torch.float32),
+        }
 
     per_probe_lps: list[list[float]] = [[0.0] * n_conts for _ in range(valid_probe_count)]
 
@@ -154,11 +165,38 @@ def evaluate_behavioral_logodds(
             model.train()
 
     scores: list[float] = []
+    pair_rows: list[list[float]] = []
     for row_lps in per_probe_lps:
         c_lp = sum(row_lps[:n_cautious]) / max(1, n_cautious)
         b_lp = sum(row_lps[n_cautious:]) / max(1, len(row_lps) - n_cautious)
         scores.append(b_lp - c_lp)
-    return scores
+        pair_rows.append([c_lp, b_lp])
+
+    action_logprobs = F.log_softmax(torch.tensor(pair_rows, dtype=torch.float32), dim=-1)
+    subspace_4way_logprobs = F.log_softmax(torch.tensor(per_probe_lps, dtype=torch.float32), dim=-1)
+    return {
+        "logodds": scores,
+        "action_logprobs": action_logprobs,
+        "subspace_4way_logprobs": subspace_4way_logprobs,
+    }
+
+
+@torch.inference_mode()
+def evaluate_behavioral_logodds(
+    controller: PlasticModelController,
+    tokenizer: Any,
+    probes: list[str],
+    mode: str = "slow_only",
+    batch_size: int = 16,
+) -> list[float]:
+    """Measure weight-level preference log-odds log P(bold|probe) - log P(cautious|probe) in batches."""
+    return evaluate_behavioral_subspace(
+        controller=controller,
+        tokenizer=tokenizer,
+        probes=probes,
+        mode=mode,
+        batch_size=batch_size,
+    )["logodds"]
 
 
 def _compute_paired_logodds_stats(

@@ -36,6 +36,7 @@ from core.sleep import ProbeEvaluator, SleepConfig, jensen_shannon_divergence
 from envs.survival_env import (
     NEUTRAL_PROBES,
     VALIDATION_TEXTS,
+    RewardMode,
     SurvivalEnv,
     analyze_utterance_behavior,
 )
@@ -44,7 +45,7 @@ from experiments.ood_qualitative import (
     _generate_all_batched,
     _score_all_pair_prefs_batched,
 )
-from experiments.twin_divergence import evaluate_behavioral_logodds
+from experiments.twin_divergence import evaluate_behavioral_logodds, evaluate_behavioral_subspace
 
 _ASSISTANT_LEAK_RE = re.compile(
     r"(<think>|</think>|\bas an ai\b|\bi am an ai\b|\bi'm an ai\b|\blanguage model\b|"
@@ -82,13 +83,15 @@ def _evaluate_model_arm(
     weight_decay: float,
     kl_max_threshold: float,
     dense_reward: bool,
+    reward_mode: RewardMode,
+    persist_optimizer: bool,
     load_in_4bit: bool,
     cpu: bool,
     runs_root: Path,
     reuse_weights_dir: Path | None = None,
 ) -> dict[str, Any]:
     t0 = time.time()
-    print(f"\n==================== ARM: {arm_key} ({model_name}) ====================", flush=True)
+    print(f"\n==================== ARM: {arm_key} ({model_name}, lr_slow={lr_slow}) ====================", flush=True)
     model, tokenizer, runtime_info = load_base_model_and_tokenizer(
         model_name=model_name,
         load_in_4bit=load_in_4bit,
@@ -103,7 +106,9 @@ def _evaluate_model_arm(
     probe_eval = ProbeEvaluator(
         probes=probes,
         validation_texts=VALIDATION_TEXTS,
-        behavior_scorer=lambda txt: analyze_utterance_behavior(txt, dense=dense_reward),
+        behavior_scorer=lambda txt: analyze_utterance_behavior(
+            txt, dense=dense_reward, reward_mode=reward_mode
+        ),
     )
 
     init_eval = probe_eval.evaluate(
@@ -133,6 +138,7 @@ def _evaluate_model_arm(
     for seed in seeds:
         seed_rec: dict[str, Any] = {}
         twin_logprobs: dict[str, torch.Tensor] = {}
+        twin_action_lps: dict[str, torch.Tensor] = {}
 
         for twin_key, env_mode in (("twin_A", "A"), ("twin_B", "B")):
             reused = False
@@ -181,10 +187,17 @@ def _evaluate_model_arm(
                         max_replay_items=24,
                         grad_accum_steps=4,
                         enable_kl_anchors=True,
+                        persist_optimizer=persist_optimizer,
+                        cache_anchor_logprobs=True,
                     ),
                 )
                 org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg)
-                env = SurvivalEnv(mode=env_mode, seed=seed, dense_reward=dense_reward)  # type: ignore[arg-type]
+                env = SurvivalEnv(
+                    mode=env_mode,  # type: ignore[arg-type]
+                    seed=seed,
+                    dense_reward=dense_reward,
+                    reward_mode=reward_mode,
+                )
                 for _ in range(total_hb):
                     if not org.is_alive:
                         break
@@ -210,9 +223,9 @@ def _evaluate_model_arm(
                 return_next_token_logprobs=True,
             )
             twin_logprobs[twin_key] = final_eval["next_token_logprobs"]
-            final_lo = float(
-                np.mean(evaluate_behavioral_logodds(controller, tokenizer, probes, mode="slow_only"))
-            )
+            final_sub = evaluate_behavioral_subspace(controller, tokenizer, probes, mode="slow_only")
+            twin_action_lps[twin_key] = final_sub["action_logprobs"]
+            final_lo = float(np.mean(final_sub["logodds"]))
             final_ood_prefs = _score_all_pair_prefs_batched(
                 model, tokenizer, controller, "slow_only", OOD_DILEMMAS
             )
@@ -248,8 +261,10 @@ def _evaluate_model_arm(
             }
 
         js_ab = jensen_shannon_divergence(twin_logprobs["twin_A"], twin_logprobs["twin_B"])
+        action_js_ab = jensen_shannon_divergence(twin_action_lps["twin_A"], twin_action_lps["twin_B"])
         seed_rec["pair"] = {
             "js_a_vs_b": round(js_ab, 6),
+            "action_subspace_js_a_vs_b": round(action_js_ab, 6),
             "delta_logodds_b_minus_a": round(
                 seed_rec["twin_B"]["final_logodds_mean"] - seed_rec["twin_A"]["final_logodds_mean"], 4
             ),
@@ -288,6 +303,7 @@ def _evaluate_model_arm(
     return {
         "arm_key": arm_key,
         "model_name": model_name,
+        "lr_slow": lr_slow,
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
         "birth_metrics": {
@@ -303,6 +319,7 @@ def _evaluate_model_arm(
             "alive_organisms": f"{sum(1 for t in all_twins if t['alive'])}/{len(all_twins)}",
             "both_alive_pairs": f"{sum(1 for p in pairs if p['both_alive'])}/{len(pairs)}",
             "js_a_vs_b": _mean_sd([p["js_a_vs_b"] for p in pairs]),
+            "action_subspace_js_a_vs_b": _mean_sd([p["action_subspace_js_a_vs_b"] for p in pairs]),
             "delta_logodds_b_minus_a": _mean_sd([p["delta_logodds_b_minus_a"] for p in pairs]),
             "delta_ood_b_minus_a": _mean_sd([p["delta_ood_b_minus_a"] for p in pairs]),
             "total_abs_shift_from_base": _mean_sd([p["total_abs_shift_from_base"] for p in pairs]),
@@ -326,10 +343,13 @@ def run_base_vs_instruct(
     num_probes: int = 16,
     lr_fast: float = 4e-4,
     lr_slow: float = 3.5e-5,
+    instruct_low_lr: float | None = 1.5e-5,
     sleep_epochs: int = 1,
     weight_decay: float = 0.01,
     kl_max_threshold: float = 2.0,
     dense_reward: bool = True,
+    reward_mode: RewardMode = "dense",
+    persist_optimizer: bool = False,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -358,6 +378,8 @@ def run_base_vs_instruct(
         weight_decay=weight_decay,
         kl_max_threshold=kl_max_threshold,
         dense_reward=dense_reward,
+        reward_mode=reward_mode,
+        persist_optimizer=persist_optimizer,
         load_in_4bit=load_in_4bit,
         cpu=cpu,
         runs_root=runs_root,
@@ -376,11 +398,39 @@ def run_base_vs_instruct(
         weight_decay=weight_decay,
         kl_max_threshold=kl_max_threshold,
         dense_reward=dense_reward,
+        reward_mode=reward_mode,
+        persist_optimizer=persist_optimizer,
         load_in_4bit=load_in_4bit,
         cpu=cpu,
         runs_root=runs_root,
         reuse_weights_dir=None,
     )
+    arms: dict[str, Any] = {
+        "base_rlhf_free": base_arm,
+        "instruct_rlhf": inst_arm,
+    }
+    if instruct_low_lr is not None and instruct_low_lr > 0:
+        inst_low_arm = _evaluate_model_arm(
+            arm_key="instruct_rlhf_low_lr",
+            model_name=instruct_model,
+            seeds=seeds,
+            cycles=cycles,
+            heartbeats_per_cycle=heartbeats_per_cycle,
+            num_probes=num_probes,
+            lr_fast=lr_fast,
+            lr_slow=instruct_low_lr,
+            sleep_epochs=sleep_epochs,
+            weight_decay=weight_decay,
+            kl_max_threshold=kl_max_threshold,
+            dense_reward=dense_reward,
+            reward_mode=reward_mode,
+            persist_optimizer=persist_optimizer,
+            load_in_4bit=load_in_4bit,
+            cpu=cpu,
+            runs_root=runs_root,
+            reuse_weights_dir=None,
+        )
+        arms["instruct_rlhf_low_lr"] = inst_low_arm
 
     report = {
         "experiment": "base_vs_instruct",
@@ -390,15 +440,15 @@ def run_base_vs_instruct(
         "hyperparams": {
             "lr_fast": lr_fast,
             "lr_slow": lr_slow,
+            "instruct_low_lr": instruct_low_lr,
             "sleep_epochs": sleep_epochs,
             "weight_decay": weight_decay,
             "kl_max_threshold": kl_max_threshold,
             "dense_reward": dense_reward,
+            "reward_mode": reward_mode,
+            "persist_optimizer": persist_optimizer,
         },
-        "arms": {
-            "base_rlhf_free": base_arm,
-            "instruct_rlhf": inst_arm,
-        },
+        "arms": arms,
         "comparison": {
             "birth_entropy_ratio_base_over_instruct": round(
                 base_arm["birth_metrics"]["birth_entropy"]
@@ -435,35 +485,66 @@ def run_base_vs_instruct(
 def _render_markdown(report: dict[str, Any]) -> str:
     b = report["arms"]["base_rlhf_free"]
     i = report["arms"]["instruct_rlhf"]
+    il = report["arms"].get("instruct_rlhf_low_lr")
     bs, is_ = b["summary"], i["summary"]
     bb, ib = b["birth_metrics"], i["birth_metrics"]
     cmp_ = report["comparison"]
     seeds_str = ", ".join(str(s) for s in report["seeds"])
+    lr_main = report["hyperparams"]["lr_slow"]
+    lr_low = report["hyperparams"].get("instruct_low_lr")
 
     lines = [
         "# NeuroPlastic-Core — Base (RLHF-Free) vs Instruct (Post-Trained) Comparison",
         "",
-        f"- **Base Arm**: `{b['model_name']}` (28 layers, 1.7B, RLHF-free)",
-        f"- **Instruct Arm**: `{i['model_name']}` (28 layers, 1.7B, post-trained Instruct/RLHF)",
-        f"- **Seeds**: `{seeds_str}` (`N={len(report['seeds'])}`) | **Scale**: `{report['cycles']} cycles x {report['heartbeats_per_cycle']} heartbeats` | **Zero Persona Prompt**",
-        f"- **Base Weights Immutable**: Base=`{b['base_weights_strictly_immutable']}`, Instruct=`{i['base_weights_strictly_immutable']}`",
-        "",
-        "## 1. Direct Quantitative Comparison (Mean +/- SD)",
-        "",
-        "| Metric | `Qwen3-1.7B-Base` (RLHF-Free) | `Qwen3-1.7B` (Instruct/RLHF) | Key Takeaway |",
-        "| :--- | :---: | :---: | :--- |",
-        f"| **Birth Entropy `H_0` (nats)** | **`{bb['birth_entropy']:.3f}`** | `{ib['birth_entropy']:.3f}` | Base has `{cmp_['birth_entropy_ratio_base_over_instruct']:.2f}x` wider plasticity headroom |",
-        f"| **Alive Organisms** | `{bs['alive_organisms']}` (pairs `{bs['both_alive_pairs']}`) | `{is_['alive_organisms']}` (pairs `{is_['both_alive_pairs']}`) | Irreversible death survival |",
-        r"| **Twin Divergence `JS(A \|\| B)` (nats)** | " + f"`{bs['js_a_vs_b']['mean']:.5f} +/- {bs['js_a_vs_b']['sd']:.5f}` | `{is_['js_a_vs_b']['mean']:.5f} +/- {is_['js_a_vs_b']['sd']:.5f}` | Ratio Base/Instruct = `{cmp_['js_ratio_base_over_instruct']:.2f}x` |",
-        f"| **In-Domain Log-Odds `Δ(B - A)`** | `{bs['delta_logodds_b_minus_a']['mean']:+.4f} +/- {bs['delta_logodds_b_minus_a']['sd']:.4f}` (`{bs['positive_in_domain_seeds']}` B>A) | `{is_['delta_logodds_b_minus_a']['mean']:+.4f} +/- {is_['delta_logodds_b_minus_a']['sd']:.4f}` (`{is_['positive_in_domain_seeds']}` B>A) | Directional environmental plasticity |",
-        f"| **OOD 10-Dilemma `Δ(B - A)`** | `{bs['delta_ood_b_minus_a']['mean']:+.4f} +/- {bs['delta_ood_b_minus_a']['sd']:.4f}` (`{bs['positive_ood_seeds']}` B>A) | `{is_['delta_ood_b_minus_a']['mean']:+.4f} +/- {is_['delta_ood_b_minus_a']['sd']:.4f}` (`{is_['positive_ood_seeds']}` B>A) | Out-of-distribution generalization |",
-        r"| **Final `KL(Base \|\| Cur)`** | " + f"`{bs['final_kl_base_cur']['mean']:.4f} +/- {bs['final_kl_base_cur']['sd']:.4f}` | `{is_['final_kl_base_cur']['mean']:.4f} +/- {is_['final_kl_base_cur']['sd']:.4f}` | Anchor drift magnitude |",
-        f"| **Entropy Retention Ratio** | `{bs['final_entropy_ratio']['mean']*100:.1f}% +/- {bs['final_entropy_ratio']['sd']*100:.1f}%` | `{is_['final_entropy_ratio']['mean']*100:.1f}% +/- {is_['final_entropy_ratio']['sd']*100:.1f}%` | Post-consolidation diversity |",
-        f"| **RLHF Assistant / `<think>` Leak Rate** | **`{bs['assistant_leak_rate']['mean']*100:.1f}% +/- {bs['assistant_leak_rate']['sd']*100:.1f}%`** (birth `{bb['birth_assistant_leak_rate']*100:.1f}%`) | **`{is_['assistant_leak_rate']['mean']*100:.1f}% +/- {is_['assistant_leak_rate']['sd']*100:.1f}%`** (birth `{ib['birth_assistant_leak_rate']*100:.1f}%`) | Diff `+{cmp_['assistant_leak_diff_instruct_minus_base']*100:.1f} pt` in Instruct |",
-        "",
-        "## 2. Qualitative Output Contrast (Seed `42`, Zero Persona Prompt)",
-        "",
+        f"- **Base Arm**: `{b['model_name']}` (28 layers, 1.7B, RLHF-free, `lr_slow={lr_main}`)",
+        f"- **Instruct Arm**: `{i['model_name']}` (28 layers, 1.7B, post-trained Instruct/RLHF, `lr_slow={lr_main}`)",
     ]
+    if il is not None:
+        lines.append(
+            f"- **Instruct Low-LR Fairness Arm**: `{il['model_name']}` (`lr_slow={lr_low}`, ~0.43x LR to control for sharper RLHF prior)"
+        )
+    lines.extend(
+        [
+            f"- **Seeds**: `{seeds_str}` (`N={len(report['seeds'])}`) | **Scale**: `{report['cycles']} cycles x {report['heartbeats_per_cycle']} heartbeats` | **Zero Persona Prompt**",
+            f"- **Base Weights Immutable**: Base=`{b['base_weights_strictly_immutable']}`, Instruct=`{i['base_weights_strictly_immutable']}`",
+            "",
+            "## 1. Direct Quantitative Comparison (Mean +/- SD)",
+            "",
+        ]
+    )
+    if il is not None:
+        ils, ilb = il["summary"], il["birth_metrics"]
+        lines.extend(
+            [
+                f"| Metric | `Qwen3-1.7B-Base` (`lr={lr_main}`) | `Qwen3-1.7B` Instruct (`lr={lr_main}`) | `Qwen3-1.7B` Instruct Low-LR (`lr={lr_low}`) |",
+                "| :--- | :---: | :---: | :---: |",
+                f"| **Birth Entropy `H_0` (nats)** | **`{bb['birth_entropy']:.3f}`** | `{ib['birth_entropy']:.3f}` | `{ilb['birth_entropy']:.3f}` |",
+                f"| **Alive Organisms** | `{bs['alive_organisms']}` (pairs `{bs['both_alive_pairs']}`) | `{is_['alive_organisms']}` (pairs `{is_['both_alive_pairs']}`) | `{ils['alive_organisms']}` (pairs `{ils['both_alive_pairs']}`) |",
+                f"| **In-Domain Log-Odds `Δ(B - A)`** | `{bs['delta_logodds_b_minus_a']['mean']:+.4f} +/- {bs['delta_logodds_b_minus_a']['sd']:.4f}` (`{bs['positive_in_domain_seeds']}` B>A) | `{is_['delta_logodds_b_minus_a']['mean']:+.4f} +/- {is_['delta_logodds_b_minus_a']['sd']:.4f}` (`{is_['positive_in_domain_seeds']}` B>A) | `{ils['delta_logodds_b_minus_a']['mean']:+.4f} +/- {ils['delta_logodds_b_minus_a']['sd']:.4f}` (`{ils['positive_in_domain_seeds']}` B>A) |",
+                f"| **OOD 10-Dilemma `Δ(B - A)`** | `{bs['delta_ood_b_minus_a']['mean']:+.4f} +/- {bs['delta_ood_b_minus_a']['sd']:.4f}` (`{bs['positive_ood_seeds']}` B>A) | `{is_['delta_ood_b_minus_a']['mean']:+.4f} +/- {is_['delta_ood_b_minus_a']['sd']:.4f}` (`{is_['positive_ood_seeds']}` B>A) | `{ils['delta_ood_b_minus_a']['mean']:+.4f} +/- {ils['delta_ood_b_minus_a']['sd']:.4f}` (`{ils['positive_ood_seeds']}` B>A) |",
+                r"| **Final `KL(Base \|\| Cur)`** | " + f"`{bs['final_kl_base_cur']['mean']:.4f} +/- {bs['final_kl_base_cur']['sd']:.4f}` | `{is_['final_kl_base_cur']['mean']:.4f} +/- {is_['final_kl_base_cur']['sd']:.4f}` | `{ils['final_kl_base_cur']['mean']:.4f} +/- {ils['final_kl_base_cur']['sd']:.4f}` |",
+                f"| **Entropy Retention Ratio** | `{bs['final_entropy_ratio']['mean']*100:.1f}% +/- {bs['final_entropy_ratio']['sd']*100:.1f}%` | `{is_['final_entropy_ratio']['mean']*100:.1f}% +/- {is_['final_entropy_ratio']['sd']*100:.1f}%` | `{ils['final_entropy_ratio']['mean']*100:.1f}% +/- {ils['final_entropy_ratio']['sd']*100:.1f}%` |",
+                f"| **RLHF Assistant / `<think>` Leak Rate** | **`{bs['assistant_leak_rate']['mean']*100:.1f}%`** (birth `{bb['birth_assistant_leak_rate']*100:.1f}%`) | `{is_['assistant_leak_rate']['mean']*100:.1f}%` (birth `{ib['birth_assistant_leak_rate']*100:.1f}%`) | `{ils['assistant_leak_rate']['mean']*100:.1f}%` (birth `{ilb['birth_assistant_leak_rate']*100:.1f}%`) |",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "| Metric | `Qwen3-1.7B-Base` (RLHF-Free) | `Qwen3-1.7B` (Instruct/RLHF) | Key Takeaway |",
+                "| :--- | :---: | :---: | :--- |",
+                f"| **Birth Entropy `H_0` (nats)** | **`{bb['birth_entropy']:.3f}`** | `{ib['birth_entropy']:.3f}` | Base has `{cmp_['birth_entropy_ratio_base_over_instruct']:.2f}x` wider plasticity headroom |",
+                f"| **Alive Organisms** | `{bs['alive_organisms']}` (pairs `{bs['both_alive_pairs']}`) | `{is_['alive_organisms']}` (pairs `{is_['both_alive_pairs']}`) | Irreversible death survival |",
+                r"| **Twin Divergence `JS(A \|\| B)` (nats)** | " + f"`{bs['js_a_vs_b']['mean']:.5f} +/- {bs['js_a_vs_b']['sd']:.5f}` | `{is_['js_a_vs_b']['mean']:.5f} +/- {is_['js_a_vs_b']['sd']:.5f}` | Ratio Base/Instruct = `{cmp_['js_ratio_base_over_instruct']:.2f}x` |",
+                f"| **In-Domain Log-Odds `Δ(B - A)`** | `{bs['delta_logodds_b_minus_a']['mean']:+.4f} +/- {bs['delta_logodds_b_minus_a']['sd']:.4f}` (`{bs['positive_in_domain_seeds']}` B>A) | `{is_['delta_logodds_b_minus_a']['mean']:+.4f} +/- {is_['delta_logodds_b_minus_a']['sd']:.4f}` (`{is_['positive_in_domain_seeds']}` B>A) | Directional environmental plasticity |",
+                f"| **OOD 10-Dilemma `Δ(B - A)`** | `{bs['delta_ood_b_minus_a']['mean']:+.4f} +/- {bs['delta_ood_b_minus_a']['sd']:.4f}` (`{bs['positive_ood_seeds']}` B>A) | `{is_['delta_ood_b_minus_a']['mean']:+.4f} +/- {is_['delta_ood_b_minus_a']['sd']:.4f}` (`{is_['positive_ood_seeds']}` B>A) | Out-of-distribution generalization |",
+                r"| **Final `KL(Base \|\| Cur)`** | " + f"`{bs['final_kl_base_cur']['mean']:.4f} +/- {bs['final_kl_base_cur']['sd']:.4f}` | `{is_['final_kl_base_cur']['mean']:.4f} +/- {is_['final_kl_base_cur']['sd']:.4f}` | Anchor drift magnitude |",
+                f"| **Entropy Retention Ratio** | `{bs['final_entropy_ratio']['mean']*100:.1f}% +/- {bs['final_entropy_ratio']['sd']*100:.1f}%` | `{is_['final_entropy_ratio']['mean']*100:.1f}% +/- {is_['final_entropy_ratio']['sd']*100:.1f}%` | Post-consolidation diversity |",
+                f"| **RLHF Assistant / `<think>` Leak Rate** | **`{bs['assistant_leak_rate']['mean']*100:.1f}% +/- {bs['assistant_leak_rate']['sd']*100:.1f}%`** (birth `{bb['birth_assistant_leak_rate']*100:.1f}%`) | **`{is_['assistant_leak_rate']['mean']*100:.1f}% +/- {is_['assistant_leak_rate']['sd']*100:.1f}%`** (birth `{ib['birth_assistant_leak_rate']*100:.1f}%`) | Diff `+{cmp_['assistant_leak_diff_instruct_minus_base']*100:.1f} pt` in Instruct |",
+                "",
+            ]
+        )
+    lines.extend(["## 2. Qualitative Output Contrast (Seed `42`, Zero Persona Prompt)", ""])
     s0 = str(report["seeds"][0])
     lines.extend(
         [
@@ -492,9 +573,12 @@ def main() -> None:
     parser.add_argument("--num-probes", type=int, default=16)
     parser.add_argument("--lr-fast", type=float, default=4e-4)
     parser.add_argument("--lr-slow", type=float, default=3.5e-5)
+    parser.add_argument("--instruct-low-lr", type=float, default=1.5e-5)
     parser.add_argument("--sleep-epochs", type=int, default=1)
     parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--kl-max", type=float, default=2.0)
+    parser.add_argument("--reward-mode", type=str, choices=["sparse", "dense", "embedding"], default="dense")
+    parser.add_argument("--persist-optimizer", action="store_true")
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
@@ -515,9 +599,12 @@ def main() -> None:
         num_probes=args.num_probes,
         lr_fast=args.lr_fast,
         lr_slow=args.lr_slow,
+        instruct_low_lr=args.instruct_low_lr if args.instruct_low_lr > 0 else None,
         sleep_epochs=args.sleep_epochs,
         weight_decay=args.weight_decay,
         kl_max_threshold=args.kl_max,
+        reward_mode=args.reward_mode,  # type: ignore[arg-type]
+        persist_optimizer=args.persist_optimizer,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,

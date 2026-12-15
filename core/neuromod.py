@@ -379,25 +379,48 @@ class SalienceReplayBuffer:
         self._items.append(item)
         return True
 
+    @staticmethod
+    def _select_recent_and_salient(items: list[ReplayItem], quota: int) -> list[ReplayItem]:
+        if quota <= 0 or not items:
+            return []
+        if len(items) <= quota:
+            return list(items)
+        half = quota // 2
+        recent = items[-half:] if half > 0 else []
+        recent_ids = {id(it) for it in recent}
+        remaining = [it for it in items if id(it) not in recent_ids]
+        remaining.sort(key=lambda it: abs(it.reward), reverse=True)
+        return recent + remaining[: quota - len(recent)]
+
     def sample_for_sleep(
         self,
         max_items: int = 24,
         rng: random.Random | None = None,
     ) -> list[ReplayItem]:
-        """Mix top-salience and most-recent experiences deterministically without duplicates."""
+        """Mix valence-balanced (positive + negative) recent and top-salience memories without duplicates."""
         if not self._items:
             return []
         all_items = list(self._items)
         if len(all_items) <= max_items:
             selected = list(all_items)
         else:
-            half = max_items // 2
-            recent = all_items[-half:]
-            recent_ids = {id(it) for it in recent}
-            remaining = [it for it in all_items if id(it) not in recent_ids]
-            remaining.sort(key=lambda it: abs(it.reward), reverse=True)
-            salient = remaining[: max_items - len(recent)]
-            selected = recent + salient
+            pos_items = [it for it in all_items if it.reward > 0.0]
+            neg_items = [it for it in all_items if it.reward <= 0.0]
+            if pos_items and neg_items:
+                half = max_items // 2
+                pos_quota = min(len(pos_items), half)
+                neg_quota = min(len(neg_items), max_items - pos_quota)
+                if pos_quota + neg_quota < max_items:
+                    extra = max_items - (pos_quota + neg_quota)
+                    if len(pos_items) > pos_quota:
+                        pos_quota = min(len(pos_items), pos_quota + extra)
+                    else:
+                        neg_quota = min(len(neg_items), neg_quota + extra)
+                selected = self._select_recent_and_salient(pos_items, pos_quota) + self._select_recent_and_salient(
+                    neg_items, neg_quota
+                )
+            else:
+                selected = self._select_recent_and_salient(all_items, max_items)
 
         if rng is not None:
             rng.shuffle(selected)
