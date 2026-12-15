@@ -1,0 +1,41 @@
+{
+  "experiment": "topk_kl_benchmark",
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "n_replay_items": 24,
+  "topk": 128,
+  "full_vocab_exact": {
+    "kl_topk": 0,
+    "cold_sleep_ms": 7141.39,
+    "warm_sleep_ms": 6089.78,
+    "cache_mb_24items": 68.3916,
+    "projected_cache_mb_500items": 1424.83,
+    "sleep_kl_base_c2": 0.00531,
+    "sleep_loss_c1": 0.34132
+  },
+  "topk_plus_tail": {
+    "kl_topk": 128,
+    "cold_sleep_ms": 6628.7,
+    "warm_sleep_ms": 6038.19,
+    "cache_mb_24items": 0.1729,
+    "projected_cache_mb_500items": 3.6,
+    "sleep_kl_base_c2": 0.003996,
+    "sleep_loss_c1": 0.341368
+  },
+  "comparison": {
+    "cold_speedup_x": 1.077,
+    "warm_speedup_x": 1.009,
+    "cache_memory_reduction_x": 395.6,
+    "kl_exact_mean": 0.006486,
+    "kl_topk_mean": 0.004625,
+    "kl_mae": 0.001861,
+    "kl_mass_capture_ratio": 0.7131,
+    "kl_pearson_r": 0.978411
+  }
+}

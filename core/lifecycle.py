@@ -29,6 +29,7 @@ from transformers import StoppingCriteriaList
 from core.neuromod import (
     EventStopCriteria,
     ReplayItem,
+    RewardBaselineTracker,
     SalienceReplayBuffer,
     TelemetryNeuromodulator,
     build_masked_utterance_tensors,
@@ -81,6 +82,12 @@ class OrganismConfig:
     neuromod_enabled: bool = True  # Set False ONLY for Ablation Condition A
     kl_anchors_enabled: bool = True  # Set False ONLY for Ablation Condition B
     generate_probe_samples_on_sleep: bool = True
+    use_advantage_baseline: bool = True
+    advantage_ema_beta: float = 0.10
+    downweight_leading_format: bool = True
+    leading_format_weight: float = 0.10
+    aging_window_cycles: int = 5
+    aging_min_delta_norm: float = 1e-4
     sleep_config: SleepConfig = field(default_factory=SleepConfig)
 
     def to_dict(self) -> dict[str, Any]:
@@ -116,6 +123,8 @@ class NeuroPlasticOrganism:
         sleep_cfg = SleepConfig(**asdict(config.sleep_config))
         sleep_cfg.enable_kl_anchors = bool(config.kl_anchors_enabled)
         sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
+        sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
+        sleep_cfg.leading_format_weight = float(config.leading_format_weight)
         self.sleep_consolidator = SleepConsolidator(config=sleep_cfg)
 
         self.run_dir = Path(config.run_dir)
@@ -126,7 +135,9 @@ class NeuroPlasticOrganism:
         self.replay_buffer = SalienceReplayBuffer(
             max_size=config.replay_max_size,
             salience_threshold=config.replay_salience_threshold,
+            seed=config.seed,
         )
+        self.reward_baseline = RewardBaselineTracker(ema_beta=config.advantage_ema_beta)
         self.stream_turns: deque[tuple[str, str]] = deque(maxlen=config.max_context_turns)
         self._rng = random.Random(config.seed)
         self._fast_optimizer = torch.optim.SGD(
@@ -150,6 +161,7 @@ class NeuroPlasticOrganism:
     def _save_state_json(self) -> None:
         self.state["stream_turns"] = [[ev, utt] for ev, utt in self.stream_turns]
         self.state["rng_state"] = self._serialize_rng_state()
+        self.state["reward_baseline"] = self.reward_baseline.to_dict()
         tmp_path = self.state_path.with_name(f".state.{os.getpid()}.json.tmp")
         try:
             with tmp_path.open("w", encoding="utf-8") as f:
@@ -182,6 +194,8 @@ class NeuroPlasticOrganism:
                         self.stream_turns.append((str(pair[0]), str(pair[1])))
             if "rng_state" in self.state:
                 self._restore_rng_state(self.state["rng_state"])
+            if "reward_baseline" in self.state:
+                self.reward_baseline.load_dict(self.state["reward_baseline"])
             return
 
         # Fresh birth: record baseline probe metrics at t=0 (exact Base distribution).
@@ -211,10 +225,18 @@ class NeuroPlasticOrganism:
                 "entropy_ratio": 1.0,
                 "kl_base_cur": float(init_probe["kl_base_cur"]),
                 "val_loss": float(init_probe["val_loss"]),
+                "slow_delta_norm": 0.0,
+                "rolling_slow_delta_mean": 0.0,
+                "stagnation_cycles": 0,
+                "aging_warning": False,
             },
             "cycle_history": [],
             "reward_history": [],
-            "replay_items": [],
+            "advantage_history": [],
+            "slow_delta_history": [],
+            "stagnation_cycles": 0,
+            "aging_warning": False,
+            "replay_items": self.replay_buffer.to_serializable(),
         }
         self.controller.save_plastic_state(
             self.weights_path,
@@ -328,6 +350,8 @@ class NeuroPlasticOrganism:
                 device=device,
                 max_context_tokens=self.config.max_context_tokens,
                 max_utterance_tokens=self.config.max_utterance_tokens,
+                downweight_leading_format=self.config.downweight_leading_format,
+                leading_format_weight=self.config.leading_format_weight,
             )
             self._fast_optimizer.zero_grad(set_to_none=True)
             with self.controller.forward_mode("active"):
@@ -340,6 +364,7 @@ class NeuroPlasticOrganism:
                     labels=batch["labels"],
                     reward=reward,
                     neg_nll_cap=self.config.neg_nll_cap,
+                    token_weights=batch.get("token_weights"),
                 )
                 del logits
 
@@ -418,12 +443,18 @@ class NeuroPlasticOrganism:
             "heartbeat": int(self.state.get("heartbeat", 0)),
             "sleep_cycle": int(self.state.get("sleep_cycle", 0)),
             "replay_size": len(self.replay_buffer),
+            "replay_short_term": self.replay_buffer.short_term_count,
+            "replay_long_term": self.replay_buffer.long_term_count,
             "initial_entropy": float(self.state.get("initial_entropy", 0.0)),
             "entropy": float(latest.get("entropy", 0.0)),
             "kl_base_cur": float(latest.get("kl_base_cur", 0.0)),
             "val_loss": float(latest.get("val_loss", 0.0)),
             "fast_fro_norm": norms["fast_fro_norm"],
             "slow_fro_norm": norms["slow_fro_norm"],
+            "slow_delta_norm": float(latest.get("slow_delta_norm", 0.0)),
+            "rolling_slow_delta_mean": float(latest.get("rolling_slow_delta_mean", 0.0)),
+            "stagnation_cycles": int(self.state.get("stagnation_cycles", 0)),
+            "aging_warning": bool(self.state.get("aging_warning", False)),
         }
 
     def propose_turn(self, env: BaseEnv) -> PendingTurn:
@@ -452,9 +483,15 @@ class NeuroPlasticOrganism:
         _next_event, reward_telemetry = env.step(turn.utterance)
 
         if self.config.neuromod_enabled:
-            reward = self.neuromod.compute_reward(reward_telemetry)
+            raw_reward = self.neuromod.compute_reward(reward_telemetry)
+            if self.config.use_advantage_baseline:
+                learning_signal, baseline_used = self.reward_baseline.compute_advantage(raw_reward)
+            else:
+                learning_signal, baseline_used = raw_reward, 0.0
         else:
-            reward = 1.0
+            raw_reward = 1.0
+            learning_signal = 1.0
+            baseline_used = 0.0
 
         if turn.empty_fallback:
             fast_stats = {
@@ -466,12 +503,13 @@ class NeuroPlasticOrganism:
             }
             self.controller.decay_fast(self.config.fast_decay)
         else:
-            fast_stats = self._update_fast_layer(turn.context_text, turn.utterance, reward)
+            fast_stats = self._update_fast_layer(turn.context_text, turn.utterance, learning_signal)
 
         self.state["heartbeat"] = int(self.state["heartbeat"]) + 1
         hb = int(self.state["heartbeat"])
         self.state["updated_at"] = self._now_iso()
-        self.state["reward_history"].append(round(float(reward), 4))
+        self.state["reward_history"].append(round(float(raw_reward), 4))
+        self.state.setdefault("advantage_history", []).append(round(float(learning_signal), 4))
         if not turn.empty_fallback:
             self.stream_turns.append((turn.event_text, turn.utterance))
 
@@ -482,8 +520,9 @@ class NeuroPlasticOrganism:
                     heartbeat=hb,
                     context_text=turn.context_text,
                     utterance_text=turn.utterance,
-                    reward=reward,
+                    reward=learning_signal,
                     telemetry=reward_telemetry,
+                    raw_reward=raw_reward,
                 ),
                 force=not self.config.neuromod_enabled,
             )
@@ -494,7 +533,9 @@ class NeuroPlasticOrganism:
             "utterance": turn.utterance,
             "obs_telemetry": turn.obs_telemetry,
             "reward_telemetry": reward_telemetry,
-            "reward": reward,
+            "reward": raw_reward,
+            "advantage": learning_signal,
+            "reward_baseline": baseline_used,
             "added_to_replay": added_to_replay,
             "replay_size": len(self.replay_buffer),
             "fast_stats": fast_stats,
@@ -535,13 +576,19 @@ class NeuroPlasticOrganism:
         selected = self.replay_buffer.sample_for_sleep(
             max_items=self.sleep_consolidator.config.max_replay_items,
             rng=self._rng,
+            contrastive_pairs=bool(self.config.neuromod_enabled),
         )
+        prev_kl_base = float(self.state.get("latest_metrics", {}).get("kl_base_cur", 0.0))
+        prev_aging = bool(self.state.get("aging_warning", False))
         sleep_stats = self.sleep_consolidator.consolidate(
             controller=self.controller,
             tokenizer=self.tokenizer,
             replay_items=selected,
             seed=self.config.seed + cycle_idx * 1009,
             washout_fast=True,
+            current_kl_base=prev_kl_base,
+            kl_max_threshold=self.config.kl_max_threshold,
+            aging_active=prev_aging,
         )
 
         # Evaluate vital signs BEFORE committing weights to disk to prevent Split-Brain
@@ -558,6 +605,22 @@ class NeuroPlasticOrganism:
         ent_ratio = float(probe_metrics["entropy"]) / init_ent
         norms = self.controller.plastic_norms()
 
+        # Non-lethal aging / plasticity-exhaustion monitor over rolling slow_delta_norm window.
+        slow_delta_norm = float(sleep_stats.get("slow_delta_norm", 0.0))
+        delta_hist: list[float] = self.state.setdefault("slow_delta_history", [])
+        delta_hist.append(round(slow_delta_norm, 6))
+        win = max(1, int(self.config.aging_window_cycles))
+        recent_deltas = delta_hist[-win:]
+        rolling_delta_mean = sum(recent_deltas) / float(len(recent_deltas))
+        if len(delta_hist) >= win and rolling_delta_mean < float(self.config.aging_min_delta_norm):
+            stagnation_cycles = int(self.state.get("stagnation_cycles", 0)) + 1
+            aging_warning = True
+        else:
+            stagnation_cycles = 0
+            aging_warning = False
+        self.state["stagnation_cycles"] = stagnation_cycles
+        self.state["aging_warning"] = aging_warning
+
         summary = {
             "sleep_cycle": cycle_idx,
             "heartbeat": int(self.state["heartbeat"]),
@@ -567,6 +630,13 @@ class NeuroPlasticOrganism:
             "val_loss": float(probe_metrics["val_loss"]),
             "repetition_rate": float(probe_metrics["repetition_rate"]),
             "mean_axis_score": float(probe_metrics["mean_axis_score"]),
+            "slow_delta_norm": slow_delta_norm,
+            "rolling_slow_delta_mean": rolling_delta_mean,
+            "stagnation_cycles": stagnation_cycles,
+            "aging_warning": aging_warning,
+            "effective_kl_base_weight": float(sleep_stats.get("effective_kl_base_weight", 0.15)),
+            "replay_short_term": self.replay_buffer.short_term_count,
+            "replay_long_term": self.replay_buffer.long_term_count,
             "sleep_stats": sleep_stats,
             "plastic_norms": norms,
         }
@@ -579,6 +649,10 @@ class NeuroPlasticOrganism:
             "val_loss": summary["val_loss"],
             "repetition_rate": summary["repetition_rate"],
             "mean_axis_score": summary["mean_axis_score"],
+            "slow_delta_norm": slow_delta_norm,
+            "rolling_slow_delta_mean": rolling_delta_mean,
+            "stagnation_cycles": stagnation_cycles,
+            "aging_warning": aging_warning,
         }
         self.state["cycle_history"].append(summary)
         self.state["replay_items"] = self.replay_buffer.to_serializable()

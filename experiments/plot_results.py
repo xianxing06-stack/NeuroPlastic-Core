@@ -499,6 +499,70 @@ def plot_base_vs_instruct(bvi_path: Path, output_path: Path) -> None:
     plt.close(fig)
 
 
+def plot_reversal_learning(rev_path: Path, output_path: Path) -> None:
+    data = json.loads(rev_path.read_text(encoding="utf-8"))
+    ab = data["organisms"]["A_to_B"]
+    ba = data["organisms"]["B_to_A"]
+    cp = int(data["cycles_per_phase"])
+    base_lo = float(ab["base_logodds"])
+
+    c_ab = [r["cycle"] for r in ab["trajectory"]]
+    lo_ab = [r["logodds_mean"] for r in ab["trajectory"]]
+    kl_ab = [r["kl_base_cur"] for r in ab["trajectory"]]
+    w_ab = [r["effective_kl_base_weight"] for r in ab["trajectory"]]
+    dw_ab = [r["slow_delta_norm"] for r in ab["trajectory"]]
+
+    c_ba = [r["cycle"] for r in ba["trajectory"]]
+    lo_ba = [r["logodds_mean"] for r in ba["trajectory"]]
+    kl_ba = [r["kl_base_cur"] for r in ba["trajectory"]]
+    dw_ba = [r["slow_delta_norm"] for r in ba["trajectory"]]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 4.9), dpi=200)
+
+    # Panel 1: Reversal Learning Preference Log-Odds Crossover
+    ax1.axvline(cp, color="#475569", linestyle="--", linewidth=1.5, label=f"Environment Switch (Cycle {cp})")
+    ax1.axhline(base_lo, color="#94A3B8", linestyle=":", linewidth=1.3, label=f"Frozen Base ({base_lo:+.3f})")
+    ax1.plot(c_ab, lo_ab, color="#0284C7", marker="o", markersize=4.5, linewidth=2.3, label="A -> B (Sanctuary -> Frontier)")
+    ax1.plot(c_ba, lo_ba, color="#EA580C", marker="s", markersize=4.5, linewidth=2.3, label="B -> A (Frontier -> Sanctuary)")
+    ax1.set_title("Bidirectional Reversal Learning (No Reset / Rollback)")
+    ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
+    ax1.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
+    ax1.legend(loc="best", fontsize=8.4)
+
+    # Panel 2: Adaptive KL & Plasticity Health (||DeltaW_slow||)
+    ax2.axvline(cp, color="#475569", linestyle="--", linewidth=1.3)
+    ax2.plot(c_ab, kl_ab, color="#0284C7", linewidth=2.0, label="KL(Base||Cur) [A->B]")
+    ax2.plot(c_ba, kl_ba, color="#EA580C", linewidth=2.0, label="KL(Base||Cur) [B->A]")
+    ax2.axhline(2.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+    ax2.set_xlabel("Sleep Cycle")
+    ax2.set_ylabel("KL(P_base || P_cur) [nats]")
+    ax2.set_ylim(0.0, max(2.2, max(max(kl_ab), max(kl_ba)) * 1.25))
+
+    ax2_r = ax2.twinx()
+    ax2_r.plot(c_ab[1:], dw_ab[1:], color="#059669", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [A->B]")
+    ax2_r.plot(c_ba[1:], dw_ba[1:], color="#7C3AED", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [B->A]")
+    ax2_r.plot(c_ab, w_ab, color="#64748B", linestyle="-.", linewidth=1.2, alpha=0.75, label="Adaptive KL Weight [A->B]")
+    ax2_r.set_ylabel("Slow Step Norm / Adaptive Weight", color="#334155")
+    ax2_r.grid(False)
+    ax2.set_title("Adaptive KL Brake & Anti-Aging Plasticity Monitor")
+
+    l1, lb1 = ax2.get_legend_handles_labels()
+    l2, lb2 = ax2_r.get_legend_handles_labels()
+    ax2.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=7.6)
+
+    sm = data["summary"]
+    fig.suptitle(
+        f"NeuroPlastic-Core Reversal Learning ({cp*2} Cycles) — Crossover={sm['crossover_achieved']}, Swing={sm['total_reversal_swing']:+.3f}",
+        fontsize=12.4,
+        fontweight="bold",
+        y=1.01,
+    )
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=200, bbox_inches="tight", metadata={"Software": "NeuroPlastic-Core"})
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate publication plots in assets/.")
     parser.add_argument("--results-dir", type=str, default="results")
@@ -535,6 +599,11 @@ def main() -> None:
     if bvi_path.exists():
         plot_base_vs_instruct(bvi_path, assets_dir / "base_vs_instruct.png")
         print(f"Generated {assets_dir / 'base_vs_instruct.png'}")
+
+    rev_path = res_dir / "reversal_learning.json"
+    if rev_path.exists():
+        plot_reversal_learning(rev_path, assets_dir / "reversal_learning.png")
+        print(f"Generated {assets_dir / 'reversal_learning.png'}")
 
 
 if __name__ == "__main__":

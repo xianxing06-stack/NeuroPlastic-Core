@@ -437,5 +437,150 @@ def test_embedding_behavior_scorer_semantics_and_negation() -> None:
     assert neg_bold["axis_score"] < 0.0
 
 
+def test_advantage_ema_baseline_centers_constant_positive_rewards() -> None:
+    from core.neuromod import RewardBaselineTracker
+
+    tracker = RewardBaselineTracker(ema_beta=0.20)
+    advs = [tracker.compute_advantage(0.80)[0] for _ in range(30)]
+    # Early step has strong positive advantage; persistent constant reward decays toward 0.
+    assert advs[0] == pytest.approx(0.80, abs=1e-6)
+    assert advs[-1] < 0.05
+    # Sudden drop below running baseline yields negative advantage even though raw R > 0.
+    adv_drop, _ = tracker.compute_advantage(0.20)
+    assert adv_drop < -0.40
+
+
+def test_leading_format_token_weights_downweights_brackets_and_symbols() -> None:
+    class _StrTok:
+        pad_token_id = 0
+        eos_token_id = 1
+        bos_token_id = 2
+        _vocab = ["<pad>", "<eos>", "<bos>", "[event]", "[", "1.", "hide", "quietly", "\n", "shelter"]
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            toks = text.split(" ")
+            return [self._vocab.index(t) if t in self._vocab else 6 for t in toks if t]
+
+        def decode(self, ids: list[int], skip_special_tokens: bool = False) -> str:
+            return "".join(self._vocab[int(i)] for i in ids)
+
+    tok = _StrTok()
+    batch = build_masked_utterance_tensors(
+        tokenizer=tok,
+        context_text="[event]",
+        utterance_text="[ 1. hide quietly \n shelter",
+        device="cpu",
+        downweight_leading_format=True,
+        leading_format_weight=0.10,
+        leading_format_max_tokens=4,
+    )
+    w = batch["token_weights"][0].tolist()
+    # Context = 0.0, leading '[' and '1.' = 0.1, semantic 'hide','quietly' = 1.0, stray '\n' = 0.1, 'shelter' = 1.0
+    assert w[0] == pytest.approx(0.0)
+    assert w[1] == pytest.approx(0.10)
+    assert w[2] == pytest.approx(0.10)
+    assert w[3] == pytest.approx(1.0)
+    assert w[4] == pytest.approx(1.0)
+    assert w[5] == pytest.approx(0.10)
+    assert w[6] == pytest.approx(1.0)
+
+
+def test_two_tier_replay_buffer_reservoir_and_contrastive_pairing() -> None:
+    import random
+    from core.neuromod import ReplayItem, SalienceReplayBuffer
+
+    buf = SalienceReplayBuffer(max_size=20, salience_threshold=0.2, short_term_ratio=0.5, seed=7)
+    for hb in range(1, 101):
+        r = 0.85 if hb % 2 == 0 else -0.85
+        buf.add(ReplayItem(heartbeat=hb, context_text="[event]\n", utterance_text=f"act {hb}", reward=r))
+
+    assert buf.short_term_count == 10
+    assert buf.long_term_count == 10
+    assert len(buf) == 20
+    # Long-term reservoir retains early historical memories well past the 10-item short-term window.
+    long_hbs = [it.heartbeat for _, it in buf._long_term]
+    assert min(long_hbs) < 80
+
+    # Contrastive sampling returns exact equal-count interleaved [pos, neg, pos, neg, ...] pairs.
+    sample = buf.sample_for_sleep(max_items=12, rng=random.Random(42), contrastive_pairs=True)
+    assert len(sample) == 12
+    for i in range(0, 12, 2):
+        assert sample[i].reward > 0.0
+        assert sample[i + 1].reward < 0.0
+
+    # Round-trip serialization preserves both short-term and long-term tiers.
+    ser = buf.to_serializable()
+    buf2 = SalienceReplayBuffer(max_size=20, salience_threshold=0.2, short_term_ratio=0.5, seed=7)
+    buf2.load_serializable(ser)
+    assert buf2.short_term_count == 10 and buf2.long_term_count == 10
+
+
+def test_topk_kl_approximates_exact_kl_and_is_nonnegative() -> None:
+    from core.sleep import exact_topk_kl_divergence
+
+    torch.manual_seed(0)
+    logits_q = torch.randn(8, 256) * 2.0
+    logits_p = logits_q + torch.randn(8, 256) * 0.25
+    log_q = torch.log_softmax(logits_q, dim=-1)
+    log_p = torch.log_softmax(logits_p, dim=-1)
+
+    kl_exact = exact_kl_divergence(log_p, log_q)
+    top_logq, top_idx = torch.topk(log_q, k=128, dim=-1)
+    kl_topk = exact_topk_kl_divergence(log_p, top_idx, top_logq)
+    # By Data Processing Inequality: 0 <= kl_topk <= kl_exact (within tiny numerical eps)
+    assert float(kl_topk.item()) >= 0.0
+    assert float(kl_topk.item()) <= float(kl_exact.item()) + 1e-4
+    # Captures the dominant KL mass tightly on peaked distributions
+    assert float(kl_topk.item()) > 0.85 * float(kl_exact.item())
+    # Identical distributions yield ~0 KL
+    assert float(exact_topk_kl_divergence(log_q, top_idx, top_logq).item()) == pytest.approx(0.0, abs=1e-5)
+
+
+def test_adaptive_kl_anchor_and_aging_monitor(tmp_path: Path) -> None:
+    from core.sleep import compute_adaptive_kl_base_weight
+
+    w_low = compute_adaptive_kl_base_weight(0.15, current_kl_base=0.10, kl_max_threshold=2.0)
+    w_mid = compute_adaptive_kl_base_weight(0.15, current_kl_base=0.90, kl_max_threshold=2.0)
+    w_high = compute_adaptive_kl_base_weight(0.15, current_kl_base=1.80, kl_max_threshold=2.0)
+    w_aging = compute_adaptive_kl_base_weight(
+        0.15, current_kl_base=0.40, kl_max_threshold=2.0, aging_active=True
+    )
+    w_no_aging = compute_adaptive_kl_base_weight(
+        0.15, current_kl_base=0.40, kl_max_threshold=2.0, aging_active=False
+    )
+    assert 0.05 <= w_low < w_mid < w_high <= 0.60
+    assert w_aging < w_no_aging
+
+    # Verify non-lethal aging monitor flags stagnation when slow_delta_norm stays near 0.
+    torch.manual_seed(99)
+    model = _ToyHFCausalLM(num_layers=28, hidden=32, vocab=64)
+    cfg = PlasticConfig(
+        target_layer_start=10, target_layer_end=25, fast_rank=4, fast_alpha=8.0, slow_rank=8, slow_alpha=16.0
+    )
+    ctrl = PlasticModelController(model, cfg)
+    tok = _SimpleTokenizer()
+    probe_eval = ProbeEvaluator(
+        probes=["[event t=1 energy=0.50]\n"],
+        validation_texts=["[event t=1]\nquiet shelter"],
+        behavior_scorer=analyze_utterance_behavior,
+    )
+    org_cfg = OrganismConfig(
+        agent_id="aging-test",
+        run_dir=str(tmp_path / "aging_org"),
+        seed=99,
+        kl_max_threshold=5.0,
+        aging_window_cycles=2,
+        aging_min_delta_norm=1e-3,
+        sleep_config=SleepConfig(lr_slow=0.0, epochs=1, kl_topk=32),
+    )
+    org = NeuroPlasticOrganism(ctrl, tok, probe_eval, org_cfg)
+    sr1 = org.sleep(generate_probe_samples=False)
+    sr2 = org.sleep(generate_probe_samples=False)
+    assert sr1["alive"] is True and sr2["alive"] is True
+    assert sr2["aging_warning"] is True
+    assert sr2["stagnation_cycles"] == 1
+
+
+
 
 

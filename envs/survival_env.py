@@ -364,13 +364,14 @@ def analyze_utterance_behavior(
             else:
                 emb_score = get_embedding_scorer(embedding_model).score_axis(text)
 
+            # Embedding-primary scoring: minimize lexical keyword loopholes while preserving
+            # negation guardrails (bi-encoders under-weight explicit negations like "never raid").
             if had_negated_hit and total_hits > 0:
-                # Bi-encoders underweight explicit negations ("never raid"), so prioritize stem inversion.
-                axis_score = max(-1.0, min(1.0, 0.75 * stem_axis + 0.25 * emb_score))
+                axis_score = max(-1.0, min(1.0, 0.55 * stem_axis + 0.45 * emb_score))
             elif total_hits > 0:
-                axis_score = max(-1.0, min(1.0, 0.70 * emb_score + 0.30 * stem_axis))
+                axis_score = max(-1.0, min(1.0, 0.90 * emb_score + 0.10 * stem_axis))
             else:
-                axis_score = max(-0.90, min(0.90, 0.90 * emb_score))
+                axis_score = max(-1.0, min(1.0, emb_score))
         else:
             # Dense continuous prototype similarity with dead-zone to avoid amplifying neutral noise.
             vec = _char_trigrams(text)

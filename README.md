@@ -94,27 +94,42 @@ flowchart LR
 
 ---
 
-### 5. 同一環境 Null Control 突破 ＆ 5シード×16サイクル（行動サブスペース分離検証）
+### 5. 同一環境 Null Control 突破 ＆ 5シード×16サイクル（書式ドリフト抑制＋行動サブスペース分離）
 
 ![Null Control and 5-Seed Homeostatic Consistency](assets/null_control_and_multiseed.png)
 
 詳細データ: [results/null_control_multiseed.md](results/null_control_multiseed.md)
 
-**サイクル間永続 `AdamW`（モーメンタム維持）**・**軽量意味埋め込み報酬（CPU固定 `all-MiniLM-L6-v2`）**・**正負バランス型リプレイ＆空記号ストリーム隔離**・**16サイクル（192拍動）育成**（`lr_slow=3.0e-5, epochs=1, wd=0.01`, 二段KL `0.35/0.15`）で **5独立シード（`42, 100, 2026, 7, 314`）** の Twin A（5体）・Twin B（5体）を育成しました。書式ドリフトと意味的性格分化を切り分けるため、主指標に**行動サブスペース上の JS / `|Δ Log-Odds|`**、診断指標に**全語彙先頭トークン JS**を並列計測し、20 vs 20 ペア（同一初期シード対 `i=j` を除外）に対する個体レベル**厳密 Mantel ラベル置換検定（全 252 分割）**および両側対応 `t` 検定・**Hedges' `g`** で評価しました：
+**Advantage EMA ベースライン（$A = R - \bar{R}$）**・**発話冒頭書式トークン連続重みマスク（`0.1`）**・**正負同数対照ペアサンプリング（`[pos, neg]`）**・**埋め込み主軸報酬（CPU固定 `all-MiniLM-L6-v2`）**・**サイクル間永続 `AdamW`**・**Top-128+Tail 近似 KL キャッシュ**・**適応 KL ブレーキ**・**2層リプレイ（短期 FIFO＋長期 Reservoir）**を統合し、**5独立シード（`42, 100, 2026, 7, 314`）× 16サイクル（192拍動）**で Twin A（5体）・Twin B（5体）を育成しました：
 
-| 指標（`N=5` 独立シード / 16サイクル） | 実測値 | 統計検定・解釈 |
-| :--- | :---: | :--- |
-| **生存率（全10個体）** | **10/10 生存（5/5 ペア）** | 全個体 `KL = 0.148〜0.421`・エントロピー `82.2%〜103.2%` で崩壊ゼロ（Base SHA-256 厳密不変） |
-| **Null Control（主指標）: Action-Subspace JS（Binary）** | 異環境 `0.00889` vs 同一環境 `0.00315`（比 **`2.82×`**） | **Mantel 置換 `p = 0.0159`（有意）** — 環境差が同一環境ランダムドリフトを有意に突破 |
-| **Null Control（主指標）: 4-Way Action-Subspace JS** | 異環境 `0.01403` vs 同一環境 `0.00739`（比 **`1.90×`**） | **Mantel 置換 `p = 0.0159`（有意）** |
-| **Null Control（主指標）: `\|Δ Log-Odds\|`** | 異環境 `0.4577` vs 同一環境 `0.2736`（比 **`1.67×`**） | **Mantel 置換 `p = 0.0159`（有意）** |
-| *診断指標: 全語彙先頭トークン Format-Drift JS* | 異環境 `0.09755` vs 同一環境 `0.09592`（比 `1.02×`） | `Mantel p = 0.4603` — 全語彙先頭トークンは書式揺らぎに支配される一方、行動空間は明確に分化 |
-| **In-Domain 16プローブ `Δ(B - A)`** | **`+0.4539 ± 0.2567`**（95% CI `[+0.135, +0.773]`） | **`5/5` 全シード `B > A`**、両側 `t = 3.954`, **`p = 0.0168`**, Hedges' **`g = +1.415`** |
-| **OOD 10未知ジレンマ `Δ(B - A)`（5シード全体）** | **`+0.0647 ± 0.0420`**（95% CI `[+0.013, +0.117]`） | **`5/5` 全シード `B > A`**（50問中 38問勝）、両側 `t = 3.444`, **`p = 0.0262`**, Hedges' **`g = +1.232`** |
+| 指標（`N=5` 独立シード / 16サイクル） | 改修前（`0e839dd`） | **8改修統合後（現行）** | 統計検定・改善点 |
+| :--- | :---: | :---: | :--- |
+| **生存率（全10個体）** | 10/10 生存 | **10/10 生存（5/5 ペア）** | `KL = 0.039〜1.105`, Ent `85.7%〜97.5%`, Base SHA-256 厳密不変 |
+| **Null Control（主）: Action-Subspace JS（Binary）** | `2.82×` (`p = 0.0159`) | **`3.51×` (`p = 0.0079`)** | 異環境 `0.00496` vs 同一環境 `0.00141`（**Mantel `p < 0.01`** 達成） |
+| **Null Control（主）: 4-Way Action-Subspace JS** | `1.90×` (`p = 0.0159`) | **`1.78×` (`p = 0.0079`)** | 異環境 `0.00985` vs 同一環境 `0.00553`（**Mantel `p < 0.01`** 達成） |
+| **Null Control（主）: `\|Δ Log-Odds\|`** | `1.67×` (`p = 0.0159`) | **`2.14×` (`p = 0.0079`)** | 同一環境内分散が **40% 縮小**（`0.2736 → 0.1662`） |
+| *診断指標: 全語彙先頭トークン Format-Drift JS* | `1.02×` (`p = 0.460`) | `1.08×` (`p = 0.325`) | 書式ドリフトと行動空間分化の独立性を確認 |
+| **In-Domain 16プローブ `Δ(B - A)`** | `+0.4539 ± 0.2567` (`p = 0.0168`, `g = +1.415`) | **`+0.3563 ± 0.1926`** (`95% CI [+0.117, +0.596]`) | **5/5 全シード `B > A`**、Twin A 分散半減（SD `0.220 → 0.101`）、両側 `t = 4.136`, **`p = 0.0144`**, Hedges' **`g = +1.480`** |
+| **OOD 10未知ジレンマ `Δ(B - A)`（5シード全体）** | `+0.0647 ± 0.0420` (`p = 0.0262`, `g = +1.232`) | **`+0.0493 ± 0.0267`** (`95% CI [+0.016, +0.083]`) | **5/5 全シード `B > A`**（50問中 38問勝）、両側 `t = 4.120`, **`p = 0.0146`**, Hedges' **`g = +1.474`** |
 
 ---
 
-### 6. なぜ RLHF なし Base モデルなのか？ — `Qwen3-1.7B-Base` vs `Qwen3-1.7B` (Instruct) 3アーム対照
+### 6. 数百サイクル耐性：Top-128 近似 KL ベンチマーク ＆ 双方向逆転学習（30サイクル）
+
+![Reversal Learning & Adaptive KL](assets/reversal_learning.png)
+
+詳細データ: [results/topk_kl_benchmark.md](results/topk_kl_benchmark.md) / [results/reversal_learning.md](results/reversal_learning.md)
+
+1. **Top-128 + Tail 近似 KL キャッシュ（`Qwen3-1.7B-Base`, 24リプレイ項目）**:
+   - アンカーキャッシュ容量を **`68.39 MB → 0.1729 MB`（396倍削減）**、500件長期キャッシュ投影でも **`1.42 GB → 3.60 MB`** まで圧縮しつつ、厳密全語彙 KL との Pearson 相関 **`r = 0.9784`**（MAE `0.00186`）・コールド睡眠速度 `1.08×` を達成しました。
+2. **双方向逆転学習（A→B / B→A, 各 Phase 15サイクル = 30サイクル, リセット・巻き戻しなし）**:
+   - 両個体とも 30/30 サイクル生存（最大 `KL = 0.935 / 0.954`, 最小エントロピー `77.0% / 83.1%`, **老化警告 `aging_warning = 0回`**, `||ΔW_slow|| ≈ 0.13〜0.17` 維持）。
+   - 適応 KL ブレーキ（`w_base`）が `0.050 → 0.251` へ自律的に強まり、`KL = 0.95` 付近から `0.64〜0.91` へ自動安定化しました。
+   - `B → A` は環境切替後に `+0.3998 → +0.2295`（`-0.1703`）と明確に反転した一方、`A → B` は Phase 1 の Env A 記憶が 2層リプレイの長期 Reservoir 枠（`120+80`）に残存したことで切替後 7 サイクルの慣性低下（`+0.1219`）を経てから `+0.2688`（c27）まで反発する**記憶保持と再適応のヒステリシス（トレードオフ）**を観測しました。
+
+---
+
+### 7. なぜ RLHF なし Base モデルなのか？ — `Qwen3-1.7B-Base` vs `Qwen3-1.7B` (Instruct) 3アーム対照
 
 ![Why RLHF-Free Base? Direct 1.7B Comparison](assets/base_vs_instruct.png)
 
@@ -202,9 +217,11 @@ PYTHONPATH=. .venv/bin/python -m experiments.plot_results
 # Step F: 推論速度ベンチマーク（BF16 / 4-bit / CPU）
 PYTHONPATH=. .venv/bin/python -m experiments.benchmark_inference
 
-# Step G: 5シード Null Control & 方向一貫性 + Base vs Instruct 直接対照
-PYTHONPATH=. .venv/bin/python -m experiments.null_control_and_multiseed --seeds 42 100 2026 7 314
+# Step G: 5シード Null Control & 方向一貫性 + Base vs Instruct 直接対照 + Top-k KL & 逆転学習
+PYTHONPATH=. .venv/bin/python -m experiments.null_control_and_multiseed --seeds 42 100 2026 7 314 --cycles 16
 PYTHONPATH=. .venv/bin/python -m experiments.base_vs_instruct --seeds 42 100 2026
+PYTHONPATH=. .venv/bin/python -m experiments.benchmark_topk_kl --topk 128
+PYTHONPATH=. .venv/bin/python -m experiments.reversal_learning --cycles-per-phase 15
 ```
 
 ### 4. 人間対話 + フィードバック CLI（役割プロンプトなし）
@@ -231,9 +248,9 @@ $env:PYTHONPATH = "."
 | :--- | :--- | :--- |
 | **凍結 Base** | `core/plastic_layer.py` | `Qwen/Qwen3-1.7B-Base`（RLHF未実施、28層・1.72B）。全パラメータ `requires_grad=False`。GPU時は BF16（+ Activation Checkpointing）優先、VRAM不足時は NF4 4-bit へ自動フォールバック、CPUフォールバック対応。 |
 | **二階層可塑層** | `core/plastic_layer.py` | Layer 10–25（16層）の `self_attn.o_proj` と `mlp.down_proj`（32射影）のみラップ。Fast（`r=16, alpha/r=2.0`, 毎拍動 `0.90` 減衰, 睡眠後 `0.20` 洗い流し）、Slow（`r=32, alpha/r=2.0`, 睡眠時のみ更新, バックアップなし不可逆上書き）。 |
-| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→`R ∈ [-1, +1]`。`[event ...]` は `-100` マスクで完全除外し自己発話トークンのみ更新。負報酬時はソフト上限付き NLL（`cap=6.0`）。`EventStopCriteria` で偽イベント捏造を停止。 |
-| **二段KL睡眠統合** | `core/sleep.py` | `\|R\| > 0.2` の高顕著度経験を正負バランス型リプレイバッファ（最大200件）へ蓄積。個体単位の**永続 `AdamW`** とバッチ前計算 `base`/`prev_slow` ログ確率キャッシュを備え、`slow_only` モードで $L_{\text{sleep}} = L_{\text{reward\_ce}} + 0.35\,\mathrm{KL}(P_{\text{cur}} \| P_{\text{prev\_slow}}) + 0.15\,\mathrm{KL}(P_{\text{cur}} \| P_{\text{base}})$ を勾配クリップ `1.0` で最適化。 |
-| **不可逆な死** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバック機能なし）。睡眠時はプローブ検査後に生存個体のみ重みを確定書き込み。 |
+| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは連続重み `0.1` で抑制。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件）と正負同数対照サンプリング（`[pos, neg]`）。 |
+| **二段KL睡眠統合** | `core/sleep.py` | 個体単位の**永続 `AdamW`**、**Top-128 + Tail 近似 KL 参照キャッシュ（メモリ 396倍削減・相関 `r=0.978`）**、および現在 KL に応じて `kl_base_weight` を `0.05〜0.60` で動的制御する**適応 KL ブレーキ**を備え、`slow_only` モードで最適化（勾配クリップ `1.0`）。 |
+| **不可逆な死＆老化監視** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバックなし）。加えて直近 5 サイクルの $\|\Delta W_{\text{slow}}\|_F$ から非致死バイタル警告（`aging_warning` / `stagnation_cycles`）を常時監視。 |
 | **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変・`active` モードで Base 単体の 90.5% 帯域効率）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価によりプローブフル評価 **7.26×**・選好対数オッズ **6.33×**・分布評価 **4.80×**・PPL 評価 **4.12×** 高速化（[results/inference_benchmark.json](results/inference_benchmark.json)）。 |
 
 ---

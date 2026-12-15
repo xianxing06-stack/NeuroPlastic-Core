@@ -130,6 +130,10 @@ def run_null_control_and_multiseed(
     dense_reward: bool = True,
     reward_mode: RewardMode = "embedding",
     persist_optimizer: bool = True,
+    kl_topk: int = 128,
+    adaptive_kl_base: bool = True,
+    use_advantage_baseline: bool = True,
+    downweight_leading_format: bool = True,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -201,6 +205,8 @@ def run_null_control_and_multiseed(
                 neuromod_enabled=True,
                 kl_anchors_enabled=True,
                 generate_probe_samples_on_sleep=False,
+                use_advantage_baseline=use_advantage_baseline,
+                downweight_leading_format=downweight_leading_format,
                 sleep_config=SleepConfig(
                     lr_slow=lr_slow,
                     weight_decay=weight_decay,
@@ -210,6 +216,8 @@ def run_null_control_and_multiseed(
                     enable_kl_anchors=True,
                     persist_optimizer=persist_optimizer,
                     cache_anchor_logprobs=True,
+                    kl_topk=kl_topk,
+                    adaptive_kl_base=adaptive_kl_base,
                 ),
             )
             org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg)
@@ -476,6 +484,10 @@ def run_null_control_and_multiseed(
             "reward_mode": reward_mode,
             "embedding_model": DEFAULT_EMBEDDING_MODEL if reward_mode == "embedding" else None,
             "persist_optimizer": persist_optimizer,
+            "kl_topk": kl_topk,
+            "adaptive_kl_base": adaptive_kl_base,
+            "use_advantage_baseline": use_advantage_baseline,
+            "downweight_leading_format": downweight_leading_format,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -625,6 +637,10 @@ def main() -> None:
     parser.add_argument("--kl-max", type=float, default=2.0)
     parser.add_argument("--reward-mode", type=str, choices=["sparse", "dense", "embedding"], default="embedding")
     parser.add_argument("--no-persist-optimizer", action="store_true")
+    parser.add_argument("--kl-topk", type=int, default=128)
+    parser.add_argument("--no-adaptive-kl", action="store_true")
+    parser.add_argument("--no-advantage-baseline", action="store_true")
+    parser.add_argument("--no-format-weight-mask", action="store_true")
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
@@ -649,6 +665,10 @@ def main() -> None:
         kl_max_threshold=args.kl_max,
         reward_mode=args.reward_mode,  # type: ignore[arg-type]
         persist_optimizer=not args.no_persist_optimizer,
+        kl_topk=args.kl_topk,
+        adaptive_kl_base=not args.no_adaptive_kl,
+        use_advantage_baseline=not args.no_advantage_baseline,
+        downweight_leading_format=not args.no_format_weight_mask,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,

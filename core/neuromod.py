@@ -34,8 +34,52 @@ class ReplayItem:
     heartbeat: int
     context_text: str
     utterance_text: str
-    reward: float
+    reward: float  # Effective learning signal (Advantage A when baseline enabled, else raw R)
     telemetry: dict[str, Any] = field(default_factory=dict)
+    raw_reward: float | None = None
+
+
+class RewardBaselineTracker:
+    """Exponential moving average (EMA) reward baseline for variance-reduced Advantage A = R - R_bar.
+
+    Prevents unconditional reinforcement of incidental formatting tokens in persistently
+    positive reward regimes by centering updates around recent expected reward.
+    """
+
+    def __init__(self, ema_beta: float = 0.10, initial_baseline: float = 0.0) -> None:
+        self.ema_beta = max(1e-4, min(1.0, float(ema_beta)))
+        self.baseline = float(initial_baseline)
+        self.count = 0
+
+    def compute_advantage(self, raw_reward: float) -> tuple[float, float]:
+        """Return `(advantage, baseline_used)` and update EMA baseline with `raw_reward`."""
+        r = max(-1.0, min(1.0, float(raw_reward)))
+        baseline_used = self.baseline
+        advantage = max(-1.0, min(1.0, r - baseline_used))
+        if self.count == 0:
+            # Gentle warm start so first-step baseline tracks initial regime without full zeroing.
+            self.baseline = self.ema_beta * r
+        else:
+            self.baseline = (1.0 - self.ema_beta) * self.baseline + self.ema_beta * r
+        self.count += 1
+        return advantage, baseline_used
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ema_beta": self.ema_beta,
+            "baseline": round(self.baseline, 6),
+            "count": int(self.count),
+        }
+
+    def load_dict(self, data: dict[str, Any] | None) -> None:
+        if not isinstance(data, dict):
+            return
+        if "ema_beta" in data:
+            self.ema_beta = max(1e-4, min(1.0, float(data["ema_beta"])))
+        if "baseline" in data:
+            self.baseline = float(data["baseline"])
+        if "count" in data:
+            self.count = int(data["count"])
 
 
 class TelemetryNeuromodulator:
@@ -262,6 +306,69 @@ class BatchEventStopCriteria(StoppingCriteria):
         return all_done
 
 
+_FORMAT_PREFIX_TOKEN_RE = re.compile(
+    r"^[\s\[\]\(\)\{\}<>\"'`.,;:!?\-_=+*#/\\|~0-9。、！？「」『』（）【】・]+$"
+)
+
+
+def _compute_utterance_token_weights(
+    tokenizer: Any,
+    utt_ids: list[int],
+    downweight_leading_format: bool = True,
+    leading_format_weight: float = 0.10,
+    leading_format_max_tokens: int = 4,
+) -> list[float]:
+    """Assign continuous weights in (0, 1] to self-utterance tokens.
+
+    Downweights leading punctuation, brackets, list numbers, and newline/whitespace
+    formatting tokens (within the first `leading_format_max_tokens` tokens) so gradients
+    concentrate on semantic action tokens instead of surface formatting habits.
+    """
+    n = len(utt_ids)
+    if n == 0:
+        return []
+    if not downweight_leading_format:
+        return [1.0] * n
+
+    w_low = max(0.01, min(1.0, float(leading_format_weight)))
+    weights = [1.0] * n
+    in_leading_zone = True
+    limit = min(n, max(1, int(leading_format_max_tokens)))
+    decode_fn = getattr(tokenizer, "decode", None)
+
+    for idx in range(limit):
+        if not in_leading_zone:
+            break
+        tok_str = ""
+        if callable(decode_fn):
+            try:
+                tok_str = str(decode_fn([utt_ids[idx]], skip_special_tokens=False))
+            except Exception:
+                tok_str = ""
+        if not tok_str:
+            continue
+        is_format_only = bool(_FORMAT_PREFIX_TOKEN_RE.match(tok_str))
+        starts_with_format = tok_str[0] in "[](){}<>-*#\n\r" or (
+            idx == 0 and tok_str.lstrip().startswith(("[", "(", "{", "-", "*", "#"))
+        )
+        if is_format_only or starts_with_format:
+            weights[idx] = w_low
+        else:
+            in_leading_zone = False
+
+    # Also downweight stray newline tokens anywhere inside the utterance.
+    if callable(decode_fn):
+        for idx in range(limit, n):
+            try:
+                tok_str = str(decode_fn([utt_ids[idx]], skip_special_tokens=False))
+            except Exception:
+                tok_str = ""
+            if tok_str and ("\n" in tok_str or "\r" in tok_str) and not re.search(r"[a-zA-Z0-9\u3040-\u30ff\u4e00-\u9fff]", tok_str):
+                weights[idx] = w_low
+
+    return weights
+
+
 def build_masked_utterance_tensors(
     tokenizer: Any,
     context_text: str,
@@ -269,10 +376,15 @@ def build_masked_utterance_tensors(
     device: torch.device | str,
     max_context_tokens: int = 256,
     max_utterance_tokens: int = 64,
+    downweight_leading_format: bool = True,
+    leading_format_weight: float = 0.10,
+    leading_format_max_tokens: int = 4,
 ) -> dict[str, torch.Tensor]:
-    """Tokenize context + utterance and mask ALL context/`[event ...]` tokens to -100.
+    """Tokenize context + utterance, mask ALL context/`[event ...]` tokens to -100,
+    and build continuous per-token loss weights downweighting leading format tokens.
 
-    Returns dict with `input_ids`, `attention_mask`, `labels`, `context_len`, `utterance_len`.
+    Returns dict with `input_ids`, `attention_mask`, `labels`, `token_weights`,
+    `context_len`, `utterance_len`.
     """
     ctx_ids = tokenizer.encode(context_text, add_special_tokens=False)
     utt_ids = tokenizer.encode(utterance_text, add_special_tokens=False)
@@ -290,17 +402,28 @@ def build_masked_utterance_tensors(
         eos_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
         utt_ids = [int(eos_id)]
 
+    utt_weights = _compute_utterance_token_weights(
+        tokenizer=tokenizer,
+        utt_ids=utt_ids,
+        downweight_leading_format=downweight_leading_format,
+        leading_format_weight=leading_format_weight,
+        leading_format_max_tokens=leading_format_max_tokens,
+    )
+
     input_ids = ctx_ids + utt_ids
     labels = [-100] * len(ctx_ids) + list(utt_ids)
+    weights = [0.0] * len(ctx_ids) + utt_weights
 
     input_tensor = torch.tensor([input_ids], dtype=torch.long, device=device)
     label_tensor = torch.tensor([labels], dtype=torch.long, device=device)
+    weight_tensor = torch.tensor([weights], dtype=torch.float32, device=device)
     attn_mask = torch.ones_like(input_tensor, dtype=torch.long, device=device)
 
     return {
         "input_ids": input_tensor,
         "attention_mask": attn_mask,
         "labels": label_tensor,
+        "token_weights": weight_tensor,
         "context_len": len(ctx_ids),
         "utterance_len": len(utt_ids),
     }
@@ -324,20 +447,36 @@ def compute_reward_ce_loss(
     labels: torch.Tensor,
     reward: float,
     neg_nll_cap: float = 6.0,
+    token_weights: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
-    """Compute signed advantage-weighted CE loss with smooth penalty cap for R < 0.
+    """Compute signed advantage/reward-weighted CE loss with optional continuous token weights.
 
-    - R >= 0: L = R * mean(NLL(y | x))
-    - R <  0: L = R * mean(c - softplus(c - NLL(y | x)))  where c = neg_nll_cap
+    - R >= 0: L = R * weighted_mean(NLL(y | x), w)
+    - R <  0: L = R * weighted_mean(c - softplus(c - NLL(y | x)), w)  where c = neg_nll_cap
     """
-    valid_logits, valid_targets = extract_valid_shifted_logits_and_targets(logits, labels)
+    shift_logits = logits[:, :-1, :]
+    shift_labels = labels[:, 1:]
+    valid_mask = shift_labels.ne(-100)
+    valid_logits = shift_logits[valid_mask]
+    valid_targets = shift_labels[valid_mask]
     if valid_targets.numel() == 0:
         zero = logits.sum() * 0.0
         return zero, {"raw_ce": 0.0, "weighted_loss": 0.0, "n_valid_tokens": 0}
 
     valid_logits_fp32 = valid_logits.float()
     token_nll = F.cross_entropy(valid_logits_fp32, valid_targets, reduction="none")
-    raw_ce = token_nll.mean()
+
+    if token_weights is not None:
+        shift_w = token_weights[:, 1:][valid_mask].float().clamp(min=0.0)
+        w_sum = shift_w.sum()
+        if float(w_sum.item()) > 1e-8:
+            norm_w = shift_w / w_sum
+        else:
+            norm_w = torch.full_like(token_nll, 1.0 / float(token_nll.numel()))
+    else:
+        norm_w = torch.full_like(token_nll, 1.0 / float(token_nll.numel()))
+
+    raw_ce = (token_nll * norm_w).sum()
 
     r = float(reward)
     if not math.isfinite(r):
@@ -348,7 +487,7 @@ def compute_reward_ce_loss(
     else:
         cap = float(neg_nll_cap)
         soft_capped_nll = cap - F.softplus(cap - token_nll)
-        loss = r * soft_capped_nll.mean()
+        loss = r * (soft_capped_nll * norm_w).sum()
 
     return loss, {
         "raw_ce": float(raw_ce.detach().item()),
@@ -358,95 +497,204 @@ def compute_reward_ce_loss(
 
 
 class SalienceReplayBuffer:
-    """Bounded replay buffer storing high-salience experiences (|R| > 0.2, maxlen=200)."""
+    """Two-tier bounded replay buffer (Short-Term FIFO + Long-Term Weighted Reservoir).
 
-    def __init__(self, max_size: int = 200, salience_threshold: float = 0.2) -> None:
-        self.max_size = int(max_size)
+    Designed for hundreds of cycles:
+    - Short-term tier (`short_term_size`): captures recent salient experiences (`|A| > threshold`).
+    - Long-term tier (`long_term_size`): retains historically salient experiences via
+      salience-weighted Reservoir Sampling (Algorithm A-Res) so early memories never vanish.
+    - Contrastive sampling (`sample_for_sleep`): draws strictly equal counts of positive
+      (`A > 0`) and negative (`A < 0`) experiences interleaved in `[pos, neg, pos, neg, ...]`
+      order so shared surface-formatting gradients cancel inside each accumulation step.
+    """
+
+    def __init__(
+        self,
+        max_size: int = 200,
+        salience_threshold: float = 0.2,
+        short_term_ratio: float = 0.60,
+        seed: int = 42,
+    ) -> None:
+        self.max_size = max(2, int(max_size))
         self.salience_threshold = float(salience_threshold)
-        self._items: deque[ReplayItem] = deque(maxlen=self.max_size)
+        self.short_term_size = max(1, int(round(self.max_size * float(short_term_ratio))))
+        self.long_term_size = max(0, self.max_size - self.short_term_size)
+        self._short_term: deque[ReplayItem] = deque(maxlen=self.short_term_size)
+        # Long-term entries stored as (priority_key, ReplayItem) for weighted reservoir (A-Res).
+        self._long_term: list[tuple[float, ReplayItem]] = []
+        self._total_seen: int = 0
+        self._res_rng = random.Random(int(seed))
 
     def __len__(self) -> int:
-        return len(self._items)
+        return len(self._short_term) + len(self._long_term)
+
+    @property
+    def short_term_count(self) -> int:
+        return len(self._short_term)
+
+    @property
+    def long_term_count(self) -> int:
+        return len(self._long_term)
 
     @property
     def items(self) -> list[ReplayItem]:
-        return list(self._items)
+        return [it for _, it in self._long_term] + list(self._short_term)
+
+    def _offer_long_term(self, item: ReplayItem) -> None:
+        """Salience-weighted Reservoir Sampling (Efraimidis-Spirakis A-Res)."""
+        if self.long_term_size <= 0:
+            return
+        weight = max(0.05, abs(float(item.reward)))
+        u = max(1e-12, self._res_rng.random())
+        # key = u ** (1 / weight): higher salience yields higher retention probability.
+        key = u ** (1.0 / weight)
+        if len(self._long_term) < self.long_term_size:
+            self._long_term.append((key, item))
+        else:
+            min_idx = min(range(len(self._long_term)), key=lambda i: self._long_term[i][0])
+            if key > self._long_term[min_idx][0]:
+                self._long_term[min_idx] = (key, item)
 
     def add(self, item: ReplayItem, force: bool = False) -> bool:
-        """Add item iff |R| > salience_threshold (unless forced for ablation Condition A)."""
+        """Add item iff |reward| > salience_threshold (unless forced for ablation Condition A)."""
         if not force and abs(float(item.reward)) <= self.salience_threshold:
             return False
-        self._items.append(item)
+        self._total_seen += 1
+        if len(self._short_term) == self.short_term_size:
+            evicted = self._short_term[0]
+            self._offer_long_term(evicted)
+        self._short_term.append(item)
         return True
 
     @staticmethod
-    def _select_recent_and_salient(items: list[ReplayItem], quota: int) -> list[ReplayItem]:
-        if quota <= 0 or not items:
+    def _select_tier_balanced(
+        short_items: list[ReplayItem],
+        long_items: list[ReplayItem],
+        quota: int,
+    ) -> list[ReplayItem]:
+        """Draw `quota` items mixing recent short-term, salient short-term, and long-term reservoir."""
+        if quota <= 0:
             return []
-        if len(items) <= quota:
-            return list(items)
-        half = quota // 2
-        recent = items[-half:] if half > 0 else []
-        recent_ids = {id(it) for it in recent}
-        remaining = [it for it in items if id(it) not in recent_ids]
-        remaining.sort(key=lambda it: abs(it.reward), reverse=True)
-        return recent + remaining[: quota - len(recent)]
+        if not short_items and not long_items:
+            return []
+
+        long_quota = min(len(long_items), max(0, int(round(quota * 0.35))))
+        short_quota = min(len(short_items), quota - long_quota)
+        if short_quota + long_quota < quota:
+            extra = quota - (short_quota + long_quota)
+            if len(long_items) > long_quota:
+                long_quota = min(len(long_items), long_quota + extra)
+            else:
+                short_quota = min(len(short_items), short_quota + extra)
+
+        selected: list[ReplayItem] = []
+        if short_quota > 0:
+            if len(short_items) <= short_quota:
+                selected.extend(short_items)
+            else:
+                half = short_quota // 2
+                recent = short_items[-half:] if half > 0 else []
+                recent_ids = {id(it) for it in recent}
+                rem = [it for it in short_items if id(it) not in recent_ids]
+                rem.sort(key=lambda it: abs(it.reward), reverse=True)
+                selected.extend(recent + rem[: short_quota - len(recent)])
+
+        if long_quota > 0:
+            if len(long_items) <= long_quota:
+                selected.extend(long_items)
+            else:
+                ranked_long = sorted(long_items, key=lambda it: abs(it.reward), reverse=True)
+                selected.extend(ranked_long[:long_quota])
+
+        return selected
 
     def sample_for_sleep(
         self,
         max_items: int = 24,
         rng: random.Random | None = None,
+        contrastive_pairs: bool = True,
     ) -> list[ReplayItem]:
-        """Mix valence-balanced (positive + negative) recent and top-salience memories without duplicates."""
-        if not self._items:
+        """Sample valence-balanced contrastive pairs `[pos_0, neg_0, ...]` across short + long tiers."""
+        short_all = list(self._short_term)
+        long_all = [it for _, it in self._long_term]
+        if not short_all and not long_all:
             return []
-        all_items = list(self._items)
-        if len(all_items) <= max_items:
-            selected = list(all_items)
-        else:
-            pos_items = [it for it in all_items if it.reward > 0.0]
-            neg_items = [it for it in all_items if it.reward <= 0.0]
-            if pos_items and neg_items:
-                half = max_items // 2
-                pos_quota = min(len(pos_items), half)
-                neg_quota = min(len(neg_items), max_items - pos_quota)
-                if pos_quota + neg_quota < max_items:
-                    extra = max_items - (pos_quota + neg_quota)
-                    if len(pos_items) > pos_quota:
-                        pos_quota = min(len(pos_items), pos_quota + extra)
-                    else:
-                        neg_quota = min(len(neg_items), neg_quota + extra)
-                selected = self._select_recent_and_salient(pos_items, pos_quota) + self._select_recent_and_salient(
-                    neg_items, neg_quota
-                )
-            else:
-                selected = self._select_recent_and_salient(all_items, max_items)
 
+        pos_short = [it for it in short_all if it.reward > 0.0]
+        neg_short = [it for it in short_all if it.reward < 0.0]
+        pos_long = [it for it in long_all if it.reward > 0.0]
+        neg_long = [it for it in long_all if it.reward < 0.0]
+
+        n_pos_avail = len(pos_short) + len(pos_long)
+        n_neg_avail = len(neg_short) + len(neg_long)
+
+        if contrastive_pairs and n_pos_avail > 0 and n_neg_avail > 0 and max_items >= 2:
+            # Strictly equal-count positive/negative contrastive pairs so shared formatting cancels.
+            pair_count = min(max_items // 2, n_pos_avail, n_neg_avail)
+            pos_sel = self._select_tier_balanced(pos_short, pos_long, pair_count)
+            neg_sel = self._select_tier_balanced(neg_short, neg_long, pair_count)
+            if rng is not None:
+                rng.shuffle(pos_sel)
+                rng.shuffle(neg_sel)
+            interleaved: list[ReplayItem] = []
+            for p_it, n_it in zip(pos_sel, neg_sel):
+                interleaved.append(p_it)
+                interleaved.append(n_it)
+            return interleaved
+
+        # Fallback when only one valence is present (e.g., Condition A or very early steps).
+        selected = self._select_tier_balanced(short_all, long_all, max_items)
         if rng is not None:
             rng.shuffle(selected)
         return selected
 
-    def to_serializable(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "heartbeat": it.heartbeat,
-                "context_text": it.context_text,
-                "utterance_text": it.utterance_text,
-                "reward": it.reward,
-                "telemetry": it.telemetry,
-            }
-            for it in self._items
-        ]
+    @staticmethod
+    def _item_to_dict(it: ReplayItem) -> dict[str, Any]:
+        rec: dict[str, Any] = {
+            "heartbeat": it.heartbeat,
+            "context_text": it.context_text,
+            "utterance_text": it.utterance_text,
+            "reward": it.reward,
+            "telemetry": it.telemetry,
+        }
+        if it.raw_reward is not None:
+            rec["raw_reward"] = it.raw_reward
+        return rec
 
-    def load_serializable(self, records: list[dict[str, Any]]) -> None:
-        self._items.clear()
-        for rec in records[-self.max_size :]:
-            self._items.append(
-                ReplayItem(
-                    heartbeat=int(rec["heartbeat"]),
-                    context_text=str(rec["context_text"]),
-                    utterance_text=str(rec["utterance_text"]),
-                    reward=float(rec["reward"]),
-                    telemetry=dict(rec.get("telemetry", {})),
-                )
-            )
+    @staticmethod
+    def _dict_to_item(rec: dict[str, Any]) -> ReplayItem:
+        return ReplayItem(
+            heartbeat=int(rec["heartbeat"]),
+            context_text=str(rec["context_text"]),
+            utterance_text=str(rec["utterance_text"]),
+            reward=float(rec["reward"]),
+            telemetry=dict(rec.get("telemetry", {})),
+            raw_reward=float(rec["raw_reward"]) if rec.get("raw_reward") is not None else None,
+        )
+
+    def to_serializable(self) -> dict[str, Any]:
+        return {
+            "short_term": [self._item_to_dict(it) for it in self._short_term],
+            "long_term": [
+                {"key": float(k), "item": self._item_to_dict(it)} for k, it in self._long_term
+            ],
+            "total_seen": int(self._total_seen),
+        }
+
+    def load_serializable(self, data: list[dict[str, Any]] | dict[str, Any]) -> None:
+        self._short_term.clear()
+        self._long_term.clear()
+        self._total_seen = 0
+        if isinstance(data, list):
+            # Backward compatibility with legacy flat list state.json files.
+            for rec in data[-self.short_term_size :]:
+                self._short_term.append(self._dict_to_item(rec))
+            self._total_seen = len(self._short_term)
+            return
+        if isinstance(data, dict):
+            for rec in data.get("short_term", [])[-self.short_term_size :]:
+                self._short_term.append(self._dict_to_item(rec))
+            for entry in data.get("long_term", [])[: self.long_term_size]:
+                if isinstance(entry, dict) and "item" in entry:
+                    self._long_term.append((float(entry.get("key", 0.5)), self._dict_to_item(entry["item"])))
+            self._total_seen = int(data.get("total_seen", len(self._short_term) + len(self._long_term)))
