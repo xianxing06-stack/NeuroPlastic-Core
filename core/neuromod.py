@@ -62,6 +62,7 @@ class RewardBaselineTracker:
         self.baseline = float(initial_baseline)
         self.ema_fast = float(initial_baseline)
         self.ema_slow = float(initial_baseline)
+        self.ema_sq = 0.0
         self.count = 0
 
     def compute_advantage(self, raw_reward: float) -> tuple[float, float]:
@@ -73,25 +74,31 @@ class RewardBaselineTracker:
             self.baseline = self.ema_beta * r
             self.ema_fast = self.fast_beta * r
             self.ema_slow = self.slow_beta * r
+            self.ema_sq = self.slow_beta * (r * r)
         else:
             self.baseline = (1.0 - self.ema_beta) * self.baseline + self.ema_beta * r
             self.ema_fast = (1.0 - self.fast_beta) * self.ema_fast + self.fast_beta * r
             self.ema_slow = (1.0 - self.slow_beta) * self.ema_slow + self.slow_beta * r
+            self.ema_sq = (1.0 - self.slow_beta) * self.ema_sq + self.slow_beta * (r * r)
         self.count += 1
         return advantage, baseline_used
 
     @property
     def regime_shift_score(self) -> float:
-        """Return self-supervised regime-shift surprise in [0, 1] from bias-corrected fast-vs-slow EMA gap."""
+        """Return variance-normalized self-supervised regime-shift surprise in [0, 1]."""
         if self.count < 12:
             return 0.0
         fast_corr = self.ema_fast / max(1e-8, 1.0 - (1.0 - self.fast_beta) ** self.count)
         slow_corr = self.ema_slow / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
-        gap = abs(fast_corr - slow_corr)
-        # Mild fluctuations (<0.08) stay at 0.0; sharp reversals (>=0.32) saturate toward 1.0.
-        if gap <= 0.08:
+        sq_corr = self.ema_sq / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
+        var_est = max(0.0, sq_corr - slow_corr * slow_corr)
+        # Normalize gap by empirical reward SD (floored at 0.25) so high-variance stationary
+        # zero-mean noise does not spuriously saturate the shift detector.
+        scale = max(0.25, math.sqrt(var_est))
+        z_gap = abs(fast_corr - slow_corr) / scale
+        if z_gap <= 0.45:
             return 0.0
-        return float(max(0.0, min(1.0, (gap - 0.08) / 0.24)))
+        return float(max(0.0, min(1.0, (z_gap - 0.45) / 1.05)))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +108,7 @@ class RewardBaselineTracker:
             "baseline": round(self.baseline, 6),
             "ema_fast": round(self.ema_fast, 6),
             "ema_slow": round(self.ema_slow, 6),
+            "ema_sq": round(self.ema_sq, 6),
             "count": int(self.count),
         }
 
@@ -119,6 +127,8 @@ class RewardBaselineTracker:
             self.ema_fast = float(data["ema_fast"])
         if "ema_slow" in data:
             self.ema_slow = float(data["ema_slow"])
+        if "ema_sq" in data:
+            self.ema_sq = float(data["ema_sq"])
         if "count" in data:
             self.count = int(data["count"])
 

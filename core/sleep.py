@@ -81,17 +81,18 @@ def jensen_shannon_divergence(log_p: torch.Tensor, log_q: torch.Tensor) -> float
     return float(js.mean().item())
 
 
-def exact_topk_kl_divergence(
+def coarse_topk_kl_lower_bound(
     log_p_cur: torch.Tensor,
     top_idx: torch.Tensor,
     top_logq: torch.Tensor,
     pos_weights: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Compute Top-k + residual tail-mass KL(P_coarse || Q_coarse) in FP32.
+    """Compute Top-k + residual tail-mass coarse-grained KL lower bound in FP32.
 
     Projects both `P_cur` and reference `Q` onto the `(k + 1)`-bin coarse simplex
-    (reference's top-k tokens + 1 residual tail bin). Strictly non-negative by the
-    Data Processing Inequality while cutting memory ~390x and KL tensor ops ~1,170x.
+    (reference's top-k tokens + 1 residual tail bin). By the Data Processing Inequality
+    this is a strict non-negative lower bound on exact full-vocab KL (`0 <= KL_topk <= KL_exact`)
+    while cutting cache memory ~396x and KL tensor ops ~1,170x.
     Optional `pos_weights` boosts Base-KL anchoring at leading surface-format positions.
     """
     lp = log_p_cur.float()
@@ -118,6 +119,10 @@ def exact_topk_kl_divergence(
         if float(w_sum.item()) > 1e-8:
             return (kl_per_pos * w).sum() / w_sum
     return kl_per_pos.mean()
+
+
+# Backward-compatible alias
+exact_topk_kl_divergence = coarse_topk_kl_lower_bound
 
 
 def compute_adaptive_kl_base_weight(
