@@ -581,6 +581,62 @@ def test_adaptive_kl_anchor_and_aging_monitor(tmp_path: Path) -> None:
     assert sr2["stagnation_cycles"] == 1
 
 
+def test_regime_shift_metaplasticity_suppresses_long_term_replay() -> None:
+    import random
+    from core.neuromod import ReplayItem, RewardBaselineTracker, SalienceReplayBuffer
+
+    tracker = RewardBaselineTracker(ema_beta=0.10, fast_beta=0.25, slow_beta=0.04)
+    for _ in range(30):
+        tracker.compute_advantage(0.75)
+    # Stationary regime -> near-zero shift score
+    assert tracker.regime_shift_score < 0.15
+
+    # Sudden reversal to negative rewards -> high shift score
+    for _ in range(8):
+        tracker.compute_advantage(-0.75)
+    assert tracker.regime_shift_score > 0.60
+
+    buf = SalienceReplayBuffer(max_size=40, salience_threshold=0.2, short_term_ratio=0.5, seed=11)
+    for hb in range(1, 61):
+        r = 0.80 if hb % 2 == 0 else -0.80
+        buf.add(ReplayItem(heartbeat=hb, context_text="[event]\n", utterance_text=f"act {hb}", reward=r))
+    lt_hbs = {it.heartbeat for _, it in buf._long_term}
+
+    s_stat = buf.sample_for_sleep(max_items=20, rng=random.Random(1), regime_shift_score=0.0, current_heartbeat=60)
+    s_shift = buf.sample_for_sleep(max_items=20, rng=random.Random(1), regime_shift_score=1.0, current_heartbeat=60)
+    lt_count_stat = sum(1 for it in s_stat if it.heartbeat in lt_hbs)
+    lt_count_shift = sum(1 for it in s_shift if it.heartbeat in lt_hbs)
+    assert lt_count_shift < lt_count_stat
+
+
+def test_format_zero_reward_and_local_base_kl_boost() -> None:
+    class _StrTok:
+        pad_token_id = 0
+        eos_token_id = 1
+        bos_token_id = 2
+        _vocab = ["<pad>", "<eos>", "<bos>", "[event]", "[", "1.", "hide", "quietly"]
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [self._vocab.index(t) if t in self._vocab else 6 for t in text.split(" ") if t]
+
+        def decode(self, ids: list[int], skip_special_tokens: bool = False) -> str:
+            return "".join(self._vocab[int(i)] for i in ids)
+
+    tok = _StrTok()
+    batch = build_masked_utterance_tensors(
+        tokenizer=tok,
+        context_text="[event]",
+        utterance_text="[ 1. hide quietly",
+        device="cpu",
+    )
+    rw = batch["token_weights"][0].tolist()
+    kw = batch["kl_token_weights"][0].tolist()
+    # Default: leading '[' and '1.' get 0.0 reward weight and 2.5x Base-KL boost
+    assert rw == pytest.approx([0.0, 0.0, 0.0, 1.0, 1.0])
+    assert kw == pytest.approx([0.0, 2.5, 2.5, 1.0, 1.0])
+
+
+
 
 
 

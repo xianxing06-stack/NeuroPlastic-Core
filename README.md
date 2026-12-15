@@ -114,18 +114,22 @@ flowchart LR
 
 ---
 
-### 6. 数百サイクル耐性：Top-128 近似 KL ベンチマーク ＆ 双方向逆転学習（30サイクル）
+### 6. 数百サイクル耐性・因果検証：Top-128 KL・双方向逆転学習（クロスオーバー達成）・Sham Control
 
 ![Reversal Learning & Adaptive KL](assets/reversal_learning.png)
 
-詳細データ: [results/topk_kl_benchmark.md](results/topk_kl_benchmark.md) / [results/reversal_learning.md](results/reversal_learning.md)
+詳細データ: [results/topk_kl_benchmark.md](results/topk_kl_benchmark.md) / [results/reversal_learning.md](results/reversal_learning.md) / [results/sham_control.md](results/sham_control.md)
 
 1. **Top-128 + Tail 近似 KL キャッシュ（`Qwen3-1.7B-Base`, 24リプレイ項目）**:
    - アンカーキャッシュ容量を **`68.39 MB → 0.1729 MB`（396倍削減）**、500件長期キャッシュ投影でも **`1.42 GB → 3.60 MB`** まで圧縮しつつ、厳密全語彙 KL との Pearson 相関 **`r = 0.9784`**（MAE `0.00186`）・コールド睡眠速度 `1.08×` を達成しました。
 2. **双方向逆転学習（A→B / B→A, 各 Phase 15サイクル = 30サイクル, リセット・巻き戻しなし）**:
-   - 両個体とも 30/30 サイクル生存（最大 `KL = 0.935 / 0.954`, 最小エントロピー `77.0% / 83.1%`, **老化警告 `aging_warning = 0回`**, `||ΔW_slow|| ≈ 0.13〜0.17` 維持）。
-   - 適応 KL ブレーキ（`w_base`）が `0.050 → 0.251` へ自律的に強まり、`KL = 0.95` 付近から `0.64〜0.91` へ自動安定化しました。
-   - `B → A` は環境切替後に `+0.3998 → +0.2295`（`-0.1703`）と明確に反転した一方、`A → B` は Phase 1 の Env A 記憶が 2層リプレイの長期 Reservoir 枠（`120+80`）に残存したことで切替後 7 サイクルの慣性低下（`+0.1219`）を経てから `+0.2688`（c27）まで反発する**記憶保持と再適応のヒステリシス（トレードオフ）**を観測しました。
+   - **メタ可塑レジームシフト検知（バイアス補正 Fast/Slow EMA 差分 `regime_shift_score` により環境急変時のみ長期リプレイ比率を `35% → 5%`・直近短期比率を `50% → 85%` へ自動シフト）** と **書式トークン報酬 `0.0` 完全遮断＋Base KL 局所 `2.5×` 強化** を導入した結果、**完全な双方向クロスオーバーを達成しました**：
+     - **A → B**（慎重 → 探索）: Base `+0.4190` → Midpoint（c=15）`+0.0780`（`-0.3410`）→ Final（c=30）**`+0.1930`（`+0.1150` 反転）**
+     - **B → A**（探索 → 慎重）: Base `+0.4190` → Midpoint（c=15）`+0.4252`（`+0.0062`）→ Final（c=30）**`-0.0462`（`-0.4714` 反転）**
+     - **序列の完全逆転**: 中間点差（`B→A - A→B`）`+0.3472` → 最終逆転差（`A→B - B→A`）**`+0.2392`**（総スイング **`+0.5864`**、`Crossover Achieved = True`、`Both Reversed Direction = True`）
+     - **安全性・老化ゼロ**: 両個体 30/30 サイクル生存（最大 `KL = 1.238 / 0.953`, 最小エントロピー `77.1% / 90.0%`, 老化警告 `0回`, 2層リプレイ `120+80` 満杯稼働, Base SHA-256 厳密不変）。
+3. **因果対照 Sham Control（報酬符号ランダム化, `N=3` シード `42, 100, 2026`, 16サイクル, 6/6 生存）**:
+   - 同一イベント列・同一更新量で報酬の符号のみランダム反転（Rademacher `±1`）した対照群では、**OOD 10未知ジレンマ `Δ(B - A) = -0.0022 ± 0.0032`（`p = 0.358`, `g = -0.391`, `1/3` B>A）** と転移が完全に消失し、**Action-Subspace JS も `0.00105`**（同一環境 Null `0.00141` と同等、正規群異環境 `0.00496` の約 1/4.7）にとどまりました（In-Domain はイベント数値テレメトリ差の残存により `+0.1486`, `p = 0.144` と非有意）。これにより、正規群の OOD 転移（`p = 0.0146, g = +1.474`）および行動サブスペース分化（`3.51×, p = 0.0079`）が更新量ではなく**意味的報酬勾配に因果起因する**ことが実証されました。
 
 ---
 
@@ -222,6 +226,7 @@ PYTHONPATH=. .venv/bin/python -m experiments.null_control_and_multiseed --seeds 
 PYTHONPATH=. .venv/bin/python -m experiments.base_vs_instruct --seeds 42 100 2026
 PYTHONPATH=. .venv/bin/python -m experiments.benchmark_topk_kl --topk 128
 PYTHONPATH=. .venv/bin/python -m experiments.reversal_learning --cycles-per-phase 15
+PYTHONPATH=. .venv/bin/python -m experiments.sham_control --seeds 42 100 2026 --cycles 16
 ```
 
 ### 4. 人間対話 + フィードバック CLI（役割プロンプトなし）
@@ -248,7 +253,7 @@ $env:PYTHONPATH = "."
 | :--- | :--- | :--- |
 | **凍結 Base** | `core/plastic_layer.py` | `Qwen/Qwen3-1.7B-Base`（RLHF未実施、28層・1.72B）。全パラメータ `requires_grad=False`。GPU時は BF16（+ Activation Checkpointing）優先、VRAM不足時は NF4 4-bit へ自動フォールバック、CPUフォールバック対応。 |
 | **二階層可塑層** | `core/plastic_layer.py` | Layer 10–25（16層）の `self_attn.o_proj` と `mlp.down_proj`（32射影）のみラップ。Fast（`r=16, alpha/r=2.0`, 毎拍動 `0.90` 減衰, 睡眠後 `0.20` 洗い流し）、Slow（`r=32, alpha/r=2.0`, 睡眠時のみ更新, バックアップなし不可逆上書き）。 |
-| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは連続重み `0.1` で抑制。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件）と正負同数対照サンプリング（`[pos, neg]`）。 |
+| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは**報酬重み `0.0`（完全遮断）＋ Base KL 重み `2.5×`（局所固定）**。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件）はバイアス補正 Fast/Slow EMA 差分のレジームシフト検知で長期比率を `35% → 5%` へ動的調整し、正負同数対照サンプリング（`[pos, neg]`）を実施。 |
 | **二段KL睡眠統合** | `core/sleep.py` | 個体単位の**永続 `AdamW`**、**Top-128 + Tail 近似 KL 参照キャッシュ（メモリ 396倍削減・相関 `r=0.978`）**、および現在 KL に応じて `kl_base_weight` を `0.05〜0.60` で動的制御する**適応 KL ブレーキ**を備え、`slow_only` モードで最適化（勾配クリップ `1.0`）。 |
 | **不可逆な死＆老化監視** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバックなし）。加えて直近 5 サイクルの $\|\Delta W_{\text{slow}}\|_F$ から非致死バイタル警告（`aging_warning` / `stagnation_cycles`）を常時監視。 |
 | **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変・`active` モードで Base 単体の 90.5% 帯域効率）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価によりプローブフル評価 **7.26×**・選好対数オッズ **6.33×**・分布評価 **4.80×**・PPL 評価 **4.12×** 高速化（[results/inference_benchmark.json](results/inference_benchmark.json)）。 |

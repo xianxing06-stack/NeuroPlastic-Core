@@ -145,6 +145,7 @@ def _run_reversal_organism(
                     "logodds_mean": round(c_lo, 4),
                     "slow_delta_norm": round(float(sr["slow_delta_norm"]), 6),
                     "effective_kl_base_weight": round(float(sr["effective_kl_base_weight"]), 4),
+                    "regime_shift_score": round(float(sr.get("regime_shift_score", 0.0)), 4),
                     "aging_warning": bool(sr["aging_warning"]),
                     "replay_short_term": int(sr["replay_short_term"]),
                     "replay_long_term": int(sr["replay_long_term"]),
@@ -155,7 +156,7 @@ def _run_reversal_organism(
                     f"  [{label}][P{phase_idx}:Env {env_mode}] c={rec['cycle']}/{total_cycles} "
                     f"alive={rec['alive']} kl={rec['kl_base_cur']:.4f} (w_base={rec['effective_kl_base_weight']:.3f}) "
                     f"ent={rec['entropy_ratio']*100:.1f}% lo={c_lo:+.4f} "
-                    f"dW={rec['slow_delta_norm']:.4f} aging={rec['aging_warning']} "
+                    f"dW={rec['slow_delta_norm']:.4f} shift={rec['regime_shift_score']:.2f} "
                     f"buf={rec['replay_short_term']}+{rec['replay_long_term']}",
                     flush=True,
                 )

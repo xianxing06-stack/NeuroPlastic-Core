@@ -1,0 +1,152 @@
+{
+  "experiment": "sham_control",
+  "seeds": [
+    42,
+    100,
+    2026
+  ],
+  "cycles": 16,
+  "heartbeats_per_cycle": 12,
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "base_weights_strictly_immutable": true,
+  "base_baselines": {
+    "in_domain_logodds": 0.419,
+    "ood_logodds": 0.2291
+  },
+  "summary": {
+    "alive_organisms": "6/6",
+    "final_kl_base_cur": {
+      "mean": 0.26458333333333334,
+      "sd": 0.4468248847889592,
+      "n": 6
+    },
+    "final_entropy_ratio": {
+      "mean": 0.9542166666666668,
+      "sd": 0.12955081499807966,
+      "n": 6
+    },
+    "in_domain_delta": {
+      "mean": 0.14863333333333337,
+      "sd": 0.10980547952326117,
+      "n": 3
+    },
+    "in_domain_ci95": [
+      -0.1241,
+      0.4214
+    ],
+    "in_domain_positive_seeds": "3/3",
+    "in_domain_t": 2.3445,
+    "in_domain_p_two_sided": 0.1437187476178027,
+    "in_domain_hedges_g": 0.7735,
+    "ood_delta": {
+      "mean": -0.0021999999999999984,
+      "sd": 0.003218695387886213,
+      "n": 3
+    },
+    "ood_positive_seeds": "1/3",
+    "ood_t": -1.1839,
+    "ood_p_two_sided": 0.3581029817285062,
+    "ood_hedges_g": -0.3906,
+    "action_subspace_js": {
+      "mean": 0.0010486666666666667,
+      "sd": 0.0013067059092746666,
+      "n": 3
+    },
+    "format_drift_js": {
+      "mean": 0.13786833333333334,
+      "sd": 0.18158903328211573,
+      "n": 3
+    }
+  },
+  "per_seed": {
+    "42": {
+      "sham_A": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 0.9442,
+        "final_kl_base_cur": 0.1476,
+        "final_logodds_mean": 0.148,
+        "final_ood_logodds_mean": 0.2211
+      },
+      "sham_B": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 0.7002,
+        "final_kl_base_cur": 1.1653,
+        "final_logodds_mean": 0.4232,
+        "final_ood_logodds_mean": 0.2159
+      },
+      "pair": {
+        "delta_logodds_b_minus_a": 0.2752,
+        "delta_ood_b_minus_a": -0.0052,
+        "action_subspace_js": 0.002555,
+        "format_drift_js": 0.34552,
+        "both_alive": true
+      }
+    },
+    "100": {
+      "sham_A": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 1.0231,
+        "final_kl_base_cur": 0.0306,
+        "final_logodds_mean": 0.3515,
+        "final_ood_logodds_mean": 0.225
+      },
+      "sham_B": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 0.9978,
+        "final_kl_base_cur": 0.0059,
+        "final_logodds_mean": 0.4303,
+        "final_ood_logodds_mean": 0.2262
+      },
+      "pair": {
+        "delta_logodds_b_minus_a": 0.0788,
+        "delta_ood_b_minus_a": 0.0012,
+        "action_subspace_js": 0.00022,
+        "format_drift_js": 0.00884,
+        "both_alive": true
+      }
+    },
+    "2026": {
+      "sham_A": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 1.0059,
+        "final_kl_base_cur": 0.051,
+        "final_logodds_mean": 0.3126,
+        "final_ood_logodds_mean": 0.2212
+      },
+      "sham_B": {
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 16,
+        "final_entropy_ratio": 1.0541,
+        "final_kl_base_cur": 0.1871,
+        "final_logodds_mean": 0.4045,
+        "final_ood_logodds_mean": 0.2186
+      },
+      "pair": {
+        "delta_logodds_b_minus_a": 0.0919,
+        "delta_ood_b_minus_a": -0.0026,
+        "action_subspace_js": 0.000371,
+        "format_drift_js": 0.059245,
+        "both_alive": true
+      }
+    }
+  },
+  "total_elapsed_sec": 2201.74
+}

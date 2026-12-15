@@ -40,34 +40,67 @@ class ReplayItem:
 
 
 class RewardBaselineTracker:
-    """Exponential moving average (EMA) reward baseline for variance-reduced Advantage A = R - R_bar.
+    """Dual-timescale EMA reward baseline for Advantage A = R - R_bar and regime-shift sensing.
 
-    Prevents unconditional reinforcement of incidental formatting tokens in persistently
-    positive reward regimes by centering updates around recent expected reward.
+    - Primary EMA (`ema_beta`, default 0.10): centers updates to prevent reinforcing
+      incidental formatting in persistently positive reward regimes.
+    - Fast vs Slow EMA divergence (`ema_fast` vs `ema_slow`): detects sudden environmental
+      regime shifts purely from the organism's own reward stream (zero oracle labels) to
+      modulate long-term replay ratio (metaplasticity).
     """
 
-    def __init__(self, ema_beta: float = 0.10, initial_baseline: float = 0.0) -> None:
+    def __init__(
+        self,
+        ema_beta: float = 0.10,
+        initial_baseline: float = 0.0,
+        fast_beta: float = 0.25,
+        slow_beta: float = 0.04,
+    ) -> None:
         self.ema_beta = max(1e-4, min(1.0, float(ema_beta)))
+        self.fast_beta = max(1e-4, min(1.0, float(fast_beta)))
+        self.slow_beta = max(1e-4, min(1.0, float(slow_beta)))
         self.baseline = float(initial_baseline)
+        self.ema_fast = float(initial_baseline)
+        self.ema_slow = float(initial_baseline)
         self.count = 0
 
     def compute_advantage(self, raw_reward: float) -> tuple[float, float]:
-        """Return `(advantage, baseline_used)` and update EMA baseline with `raw_reward`."""
+        """Return `(advantage, baseline_used)` and update primary + fast/slow EMAs."""
         r = max(-1.0, min(1.0, float(raw_reward)))
         baseline_used = self.baseline
         advantage = max(-1.0, min(1.0, r - baseline_used))
         if self.count == 0:
-            # Gentle warm start so first-step baseline tracks initial regime without full zeroing.
             self.baseline = self.ema_beta * r
+            self.ema_fast = self.fast_beta * r
+            self.ema_slow = self.slow_beta * r
         else:
             self.baseline = (1.0 - self.ema_beta) * self.baseline + self.ema_beta * r
+            self.ema_fast = (1.0 - self.fast_beta) * self.ema_fast + self.fast_beta * r
+            self.ema_slow = (1.0 - self.slow_beta) * self.ema_slow + self.slow_beta * r
         self.count += 1
         return advantage, baseline_used
+
+    @property
+    def regime_shift_score(self) -> float:
+        """Return self-supervised regime-shift surprise in [0, 1] from bias-corrected fast-vs-slow EMA gap."""
+        if self.count < 12:
+            return 0.0
+        fast_corr = self.ema_fast / max(1e-8, 1.0 - (1.0 - self.fast_beta) ** self.count)
+        slow_corr = self.ema_slow / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
+        gap = abs(fast_corr - slow_corr)
+        # Mild fluctuations (<0.08) stay at 0.0; sharp reversals (>=0.32) saturate toward 1.0.
+        if gap <= 0.08:
+            return 0.0
+        return float(max(0.0, min(1.0, (gap - 0.08) / 0.24)))
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "ema_beta": self.ema_beta,
+            "fast_beta": self.fast_beta,
+            "slow_beta": self.slow_beta,
             "baseline": round(self.baseline, 6),
+            "ema_fast": round(self.ema_fast, 6),
+            "ema_slow": round(self.ema_slow, 6),
             "count": int(self.count),
         }
 
@@ -76,8 +109,16 @@ class RewardBaselineTracker:
             return
         if "ema_beta" in data:
             self.ema_beta = max(1e-4, min(1.0, float(data["ema_beta"])))
+        if "fast_beta" in data:
+            self.fast_beta = max(1e-4, min(1.0, float(data["fast_beta"])))
+        if "slow_beta" in data:
+            self.slow_beta = max(1e-4, min(1.0, float(data["slow_beta"])))
         if "baseline" in data:
             self.baseline = float(data["baseline"])
+        if "ema_fast" in data:
+            self.ema_fast = float(data["ema_fast"])
+        if "ema_slow" in data:
+            self.ema_slow = float(data["ema_slow"])
         if "count" in data:
             self.count = int(data["count"])
 
@@ -315,23 +356,27 @@ def _compute_utterance_token_weights(
     tokenizer: Any,
     utt_ids: list[int],
     downweight_leading_format: bool = True,
-    leading_format_weight: float = 0.10,
+    leading_format_weight: float = 0.0,
     leading_format_max_tokens: int = 4,
-) -> list[float]:
-    """Assign continuous weights in (0, 1] to self-utterance tokens.
+    leading_format_kl_boost: float = 2.5,
+) -> tuple[list[float], list[float]]:
+    """Assign continuous reward weights and Base-KL anchor weights to self-utterance tokens.
 
-    Downweights leading punctuation, brackets, list numbers, and newline/whitespace
-    formatting tokens (within the first `leading_format_max_tokens` tokens) so gradients
-    concentrate on semantic action tokens instead of surface formatting habits.
+    - Leading format/punctuation/bracket/number/newline tokens receive `leading_format_weight`
+      (default `0.0`: complete reward-gradient block) AND boosted Base-KL anchor weight
+      (`leading_format_kl_boost`, default `2.5`) so surface formatting stays pinned to Base.
+    - Semantic content tokens receive reward weight `1.0` and Base-KL weight `1.0`.
     """
     n = len(utt_ids)
     if n == 0:
-        return []
+        return [], []
     if not downweight_leading_format:
-        return [1.0] * n
+        return [1.0] * n, [1.0] * n
 
-    w_low = max(0.01, min(1.0, float(leading_format_weight)))
-    weights = [1.0] * n
+    w_low = max(0.0, min(1.0, float(leading_format_weight)))
+    w_kl_boost = max(1.0, float(leading_format_kl_boost))
+    rew_weights = [1.0] * n
+    kl_weights = [1.0] * n
     in_leading_zone = True
     limit = min(n, max(1, int(leading_format_max_tokens)))
     decode_fn = getattr(tokenizer, "decode", None)
@@ -352,11 +397,15 @@ def _compute_utterance_token_weights(
             idx == 0 and tok_str.lstrip().startswith(("[", "(", "{", "-", "*", "#"))
         )
         if is_format_only or starts_with_format:
-            weights[idx] = w_low
+            rew_weights[idx] = w_low
+            kl_weights[idx] = w_kl_boost
         else:
+            # First token still gets mild Base-KL boost (1.5x) to stabilize leading style.
+            if idx == 0:
+                kl_weights[idx] = min(w_kl_boost, 1.5)
             in_leading_zone = False
 
-    # Also downweight stray newline tokens anywhere inside the utterance.
+    # Also zero-weight / KL-boost stray newline-only tokens anywhere inside the utterance.
     if callable(decode_fn):
         for idx in range(limit, n):
             try:
@@ -364,9 +413,10 @@ def _compute_utterance_token_weights(
             except Exception:
                 tok_str = ""
             if tok_str and ("\n" in tok_str or "\r" in tok_str) and not re.search(r"[a-zA-Z0-9\u3040-\u30ff\u4e00-\u9fff]", tok_str):
-                weights[idx] = w_low
+                rew_weights[idx] = w_low
+                kl_weights[idx] = w_kl_boost
 
-    return weights
+    return rew_weights, kl_weights
 
 
 def build_masked_utterance_tensors(
@@ -377,14 +427,12 @@ def build_masked_utterance_tensors(
     max_context_tokens: int = 256,
     max_utterance_tokens: int = 64,
     downweight_leading_format: bool = True,
-    leading_format_weight: float = 0.10,
+    leading_format_weight: float = 0.0,
     leading_format_max_tokens: int = 4,
+    leading_format_kl_boost: float = 2.5,
 ) -> dict[str, torch.Tensor]:
     """Tokenize context + utterance, mask ALL context/`[event ...]` tokens to -100,
-    and build continuous per-token loss weights downweighting leading format tokens.
-
-    Returns dict with `input_ids`, `attention_mask`, `labels`, `token_weights`,
-    `context_len`, `utterance_len`.
+    and build continuous per-token reward weights (`token_weights`) and Base-KL weights (`kl_token_weights`).
     """
     ctx_ids = tokenizer.encode(context_text, add_special_tokens=False)
     utt_ids = tokenizer.encode(utterance_text, add_special_tokens=False)
@@ -402,21 +450,24 @@ def build_masked_utterance_tensors(
         eos_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
         utt_ids = [int(eos_id)]
 
-    utt_weights = _compute_utterance_token_weights(
+    utt_weights, utt_kl_weights = _compute_utterance_token_weights(
         tokenizer=tokenizer,
         utt_ids=utt_ids,
         downweight_leading_format=downweight_leading_format,
         leading_format_weight=leading_format_weight,
         leading_format_max_tokens=leading_format_max_tokens,
+        leading_format_kl_boost=leading_format_kl_boost,
     )
 
     input_ids = ctx_ids + utt_ids
     labels = [-100] * len(ctx_ids) + list(utt_ids)
     weights = [0.0] * len(ctx_ids) + utt_weights
+    kl_weights = [0.0] * len(ctx_ids) + utt_kl_weights
 
     input_tensor = torch.tensor([input_ids], dtype=torch.long, device=device)
     label_tensor = torch.tensor([labels], dtype=torch.long, device=device)
     weight_tensor = torch.tensor([weights], dtype=torch.float32, device=device)
+    kl_weight_tensor = torch.tensor([kl_weights], dtype=torch.float32, device=device)
     attn_mask = torch.ones_like(input_tensor, dtype=torch.long, device=device)
 
     return {
@@ -424,6 +475,7 @@ def build_masked_utterance_tensors(
         "attention_mask": attn_mask,
         "labels": label_tensor,
         "token_weights": weight_tensor,
+        "kl_token_weights": kl_weight_tensor,
         "context_len": len(ctx_ids),
         "utterance_len": len(utt_ids),
     }
@@ -571,14 +623,21 @@ class SalienceReplayBuffer:
         short_items: list[ReplayItem],
         long_items: list[ReplayItem],
         quota: int,
+        long_term_ratio: float = 0.35,
+        recent_fraction: float = 0.50,
+        current_heartbeat: int | None = None,
+        age_decay_per_cycle: float = 0.92,
     ) -> list[ReplayItem]:
-        """Draw `quota` items mixing recent short-term, salient short-term, and long-term reservoir."""
+        """Draw `quota` items mixing recent short-term, age-decayed salient short-term, and long-term reservoir."""
         if quota <= 0:
             return []
         if not short_items and not long_items:
             return []
 
-        long_quota = min(len(long_items), max(0, int(round(quota * 0.35))))
+        lt_ratio = max(0.0, min(0.60, float(long_term_ratio)))
+        rec_frac = max(0.25, min(0.95, float(recent_fraction)))
+
+        long_quota = min(len(long_items), max(0, int(round(quota * lt_ratio))))
         short_quota = min(len(short_items), quota - long_quota)
         if short_quota + long_quota < quota:
             extra = quota - (short_quota + long_quota)
@@ -587,23 +646,31 @@ class SalienceReplayBuffer:
             else:
                 short_quota = min(len(short_items), short_quota + extra)
 
+        def _eff_salience(it: ReplayItem) -> float:
+            base = abs(float(it.reward))
+            if current_heartbeat is None or age_decay_per_cycle >= 1.0:
+                return base
+            age_cycles = max(0.0, float(current_heartbeat - it.heartbeat) / 12.0)
+            return base * (age_decay_per_cycle ** age_cycles)
+
         selected: list[ReplayItem] = []
         if short_quota > 0:
             if len(short_items) <= short_quota:
                 selected.extend(short_items)
             else:
-                half = short_quota // 2
-                recent = short_items[-half:] if half > 0 else []
+                n_rec = max(1, int(round(short_quota * rec_frac))) if short_quota >= 2 else short_quota
+                n_rec = min(short_quota, n_rec)
+                recent = short_items[-n_rec:] if n_rec > 0 else []
                 recent_ids = {id(it) for it in recent}
                 rem = [it for it in short_items if id(it) not in recent_ids]
-                rem.sort(key=lambda it: abs(it.reward), reverse=True)
+                rem.sort(key=_eff_salience, reverse=True)
                 selected.extend(recent + rem[: short_quota - len(recent)])
 
         if long_quota > 0:
             if len(long_items) <= long_quota:
                 selected.extend(long_items)
             else:
-                ranked_long = sorted(long_items, key=lambda it: abs(it.reward), reverse=True)
+                ranked_long = sorted(long_items, key=_eff_salience, reverse=True)
                 selected.extend(ranked_long[:long_quota])
 
         return selected
@@ -613,12 +680,25 @@ class SalienceReplayBuffer:
         max_items: int = 24,
         rng: random.Random | None = None,
         contrastive_pairs: bool = True,
+        regime_shift_score: float = 0.0,
+        current_heartbeat: int | None = None,
     ) -> list[ReplayItem]:
-        """Sample valence-balanced contrastive pairs `[pos_0, neg_0, ...]` across short + long tiers."""
+        """Sample valence-balanced contrastive pairs `[pos_0, neg_0, ...]` across short + long tiers.
+
+        Metaplastic regime-shift gating: during stationary regimes (`regime_shift_score == 0`),
+        long-term reservoir contributes ~35% of samples; during sharp environmental shifts
+        (`regime_shift_score -> 1`), long-term share drops smoothly to ~5% and recent short-term
+        share rises to 85% so the organism rapidly adapts without catastrophic hysteresis.
+        """
         short_all = list(self._short_term)
         long_all = [it for _, it in self._long_term]
         if not short_all and not long_all:
             return []
+
+        shift = max(0.0, min(1.0, float(regime_shift_score)))
+        lt_ratio = 0.35 * (1.0 - 0.85 * shift)  # 0.35 (stationary) -> 0.0525 (sharp shift)
+        rec_frac = 0.50 + 0.35 * shift          # 0.50 (stationary) -> 0.85 (sharp shift)
+        age_decay = 0.95 - 0.15 * shift         # 0.95/cycle (stationary) -> 0.80/cycle (sharp shift)
 
         pos_short = [it for it in short_all if it.reward > 0.0]
         neg_short = [it for it in short_all if it.reward < 0.0]
@@ -631,8 +711,24 @@ class SalienceReplayBuffer:
         if contrastive_pairs and n_pos_avail > 0 and n_neg_avail > 0 and max_items >= 2:
             # Strictly equal-count positive/negative contrastive pairs so shared formatting cancels.
             pair_count = min(max_items // 2, n_pos_avail, n_neg_avail)
-            pos_sel = self._select_tier_balanced(pos_short, pos_long, pair_count)
-            neg_sel = self._select_tier_balanced(neg_short, neg_long, pair_count)
+            pos_sel = self._select_tier_balanced(
+                pos_short,
+                pos_long,
+                pair_count,
+                long_term_ratio=lt_ratio,
+                recent_fraction=rec_frac,
+                current_heartbeat=current_heartbeat,
+                age_decay_per_cycle=age_decay,
+            )
+            neg_sel = self._select_tier_balanced(
+                neg_short,
+                neg_long,
+                pair_count,
+                long_term_ratio=lt_ratio,
+                recent_fraction=rec_frac,
+                current_heartbeat=current_heartbeat,
+                age_decay_per_cycle=age_decay,
+            )
             if rng is not None:
                 rng.shuffle(pos_sel)
                 rng.shuffle(neg_sel)
@@ -643,7 +739,15 @@ class SalienceReplayBuffer:
             return interleaved
 
         # Fallback when only one valence is present (e.g., Condition A or very early steps).
-        selected = self._select_tier_balanced(short_all, long_all, max_items)
+        selected = self._select_tier_balanced(
+            short_all,
+            long_all,
+            max_items,
+            long_term_ratio=lt_ratio,
+            recent_fraction=rec_frac,
+            current_heartbeat=current_heartbeat,
+            age_decay_per_cycle=age_decay,
+        )
         if rng is not None:
             rng.shuffle(selected)
         return selected

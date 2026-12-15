@@ -85,7 +85,8 @@ class OrganismConfig:
     use_advantage_baseline: bool = True
     advantage_ema_beta: float = 0.10
     downweight_leading_format: bool = True
-    leading_format_weight: float = 0.10
+    leading_format_weight: float = 0.0
+    leading_format_kl_boost: float = 2.5
     aging_window_cycles: int = 5
     aging_min_delta_norm: float = 1e-4
     sleep_config: SleepConfig = field(default_factory=SleepConfig)
@@ -125,6 +126,7 @@ class NeuroPlasticOrganism:
         sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
         sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
         sleep_cfg.leading_format_weight = float(config.leading_format_weight)
+        sleep_cfg.leading_format_kl_boost = float(config.leading_format_kl_boost)
         self.sleep_consolidator = SleepConsolidator(config=sleep_cfg)
 
         self.run_dir = Path(config.run_dir)
@@ -573,10 +575,14 @@ class NeuroPlasticOrganism:
         self._require_alive()
 
         cycle_idx = int(self.state["sleep_cycle"]) + 1
+        shift_score = self.reward_baseline.regime_shift_score if self.config.use_advantage_baseline else 0.0
+        cur_hb = int(self.state["heartbeat"])
         selected = self.replay_buffer.sample_for_sleep(
             max_items=self.sleep_consolidator.config.max_replay_items,
             rng=self._rng,
             contrastive_pairs=bool(self.config.neuromod_enabled),
+            regime_shift_score=shift_score,
+            current_heartbeat=cur_hb,
         )
         prev_kl_base = float(self.state.get("latest_metrics", {}).get("kl_base_cur", 0.0))
         prev_aging = bool(self.state.get("aging_warning", False))
@@ -635,6 +641,7 @@ class NeuroPlasticOrganism:
             "stagnation_cycles": stagnation_cycles,
             "aging_warning": aging_warning,
             "effective_kl_base_weight": float(sleep_stats.get("effective_kl_base_weight", 0.15)),
+            "regime_shift_score": round(float(shift_score), 4),
             "replay_short_term": self.replay_buffer.short_term_count,
             "replay_long_term": self.replay_buffer.long_term_count,
             "sleep_stats": sleep_stats,

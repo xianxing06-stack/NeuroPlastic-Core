@@ -37,7 +37,11 @@ from core.neuromod import (
 from core.plastic_layer import ForwardMode, PlasticModelController
 
 
-def exact_kl_divergence(log_p: torch.Tensor, log_q: torch.Tensor) -> torch.Tensor:
+def exact_kl_divergence(
+    log_p: torch.Tensor,
+    log_q: torch.Tensor,
+    pos_weights: torch.Tensor | None = None,
+) -> torch.Tensor:
     """Compute exact KL(P || Q) = sum_v P(v) * (log P(v) - log Q(v)) in FP32 without 0*(-inf)."""
     lp = log_p.float()
     lq = log_q.float()
@@ -45,6 +49,11 @@ def exact_kl_divergence(log_p: torch.Tensor, log_q: torch.Tensor) -> torch.Tenso
     term = torch.where(p > 0.0, p * (lp - lq), torch.zeros_like(p))
     kl_per_pos = torch.sum(term, dim=-1)
     kl_per_pos = torch.clamp(kl_per_pos, min=0.0)
+    if pos_weights is not None and pos_weights.numel() == kl_per_pos.numel():
+        w = pos_weights.float().clamp(min=0.0)
+        w_sum = w.sum()
+        if float(w_sum.item()) > 1e-8:
+            return (kl_per_pos * w).sum() / w_sum
     return kl_per_pos.mean()
 
 
@@ -76,12 +85,14 @@ def exact_topk_kl_divergence(
     log_p_cur: torch.Tensor,
     top_idx: torch.Tensor,
     top_logq: torch.Tensor,
+    pos_weights: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Compute Top-k + residual tail-mass KL(P_coarse || Q_coarse) in FP32.
 
     Projects both `P_cur` and reference `Q` onto the `(k + 1)`-bin coarse simplex
     (reference's top-k tokens + 1 residual tail bin). Strictly non-negative by the
     Data Processing Inequality while cutting memory ~390x and KL tensor ops ~1,170x.
+    Optional `pos_weights` boosts Base-KL anchoring at leading surface-format positions.
     """
     lp = log_p_cur.float()
     idx = top_idx.long()
@@ -101,6 +112,11 @@ def exact_topk_kl_divergence(
     log_q_vec = torch.log(q_vec.clamp(min=1e-12))
 
     kl_per_pos = torch.sum(p_vec * (log_p_vec - log_q_vec), dim=-1).clamp(min=0.0)
+    if pos_weights is not None and pos_weights.numel() == kl_per_pos.numel():
+        w = pos_weights.float().clamp(min=0.0)
+        w_sum = w.sum()
+        if float(w_sum.item()) > 1e-8:
+            return (kl_per_pos * w).sum() / w_sum
     return kl_per_pos.mean()
 
 
@@ -163,7 +179,8 @@ class SleepConfig:
     kl_base_min_weight: float = 0.05
     kl_base_max_weight: float = 0.60
     downweight_leading_format: bool = True
-    leading_format_weight: float = 0.10
+    leading_format_weight: float = 0.0
+    leading_format_kl_boost: float = 2.5
     contrastive_pair_shuffle: bool = True
 
 
@@ -392,7 +409,7 @@ class SleepConsolidator:
         if prev_use_cache is not None:
             model.config.use_cache = False
 
-        # Pre-tokenize all replay items once with continuous leading-format token weights.
+        # Pre-tokenize all replay items once with continuous leading-format reward + KL weights.
         prepared_batches: list[dict[str, torch.Tensor]] = [
             build_masked_utterance_tensors(
                 tokenizer=tokenizer,
@@ -403,6 +420,7 @@ class SleepConsolidator:
                 max_utterance_tokens=cfg.max_utterance_tokens,
                 downweight_leading_format=cfg.downweight_leading_format,
                 leading_format_weight=cfg.leading_format_weight,
+                leading_format_kl_boost=cfg.leading_format_kl_boost,
             )
             for item in replay_items
         ]
@@ -475,6 +493,12 @@ class SleepConsolidator:
                     attention_mask = batch["attention_mask"]
                     labels = batch["labels"]
                     token_weights = batch.get("token_weights")
+                    kl_token_weights = batch.get("kl_token_weights")
+                    valid_kl_w = (
+                        kl_token_weights[:, 1:][labels[:, 1:].ne(-100)]
+                        if kl_token_weights is not None
+                        else None
+                    )
 
                     base_anchor: Any = None
                     prev_anchor: Any = None
@@ -557,10 +581,12 @@ class SleepConsolidator:
                                 log_p_cur = F.log_softmax(cur_valid.float(), dim=-1)
                                 if use_topk:
                                     kl_prev = exact_topk_kl_divergence(log_p_cur, prev_anchor[0], prev_anchor[1])
-                                    kl_base = exact_topk_kl_divergence(log_p_cur, base_anchor[0], base_anchor[1])
+                                    kl_base = exact_topk_kl_divergence(
+                                        log_p_cur, base_anchor[0], base_anchor[1], pos_weights=valid_kl_w
+                                    )
                                 else:
                                     kl_prev = exact_kl_divergence(log_p_cur, prev_anchor)
-                                    kl_base = exact_kl_divergence(log_p_cur, base_anchor)
+                                    kl_base = exact_kl_divergence(log_p_cur, base_anchor, pos_weights=valid_kl_w)
                                 sleep_loss = (
                                     reward_ce_loss
                                     + eff_kl_prev_w * kl_prev
