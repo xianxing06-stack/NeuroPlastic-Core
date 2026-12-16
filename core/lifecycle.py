@@ -79,6 +79,7 @@ class OrganismConfig:
     neg_nll_cap: float = 6.0
     replay_max_size: int = 200
     replay_salience_threshold: float = 0.20
+    min_replay_per_cycle: int = 2
     neuromod_enabled: bool = True  # Set False ONLY for Ablation Condition A
     kl_anchors_enabled: bool = True  # Set False ONLY for Ablation Condition B
     generate_probe_samples_on_sleep: bool = True
@@ -141,6 +142,8 @@ class NeuroPlasticOrganism:
         )
         self.reward_baseline = RewardBaselineTracker(ema_beta=config.advantage_ema_beta)
         self.stream_turns: deque[tuple[str, str]] = deque(maxlen=config.max_context_turns)
+        self._cycle_replay_added: int = 0
+        self._cycle_candidates: list[ReplayItem] = []
         self._rng = random.Random(config.seed)
         self._fast_optimizer = torch.optim.SGD(
             self.controller.fast_parameters(), lr=config.lr_fast
@@ -164,6 +167,10 @@ class NeuroPlasticOrganism:
         self.state["stream_turns"] = [[ev, utt] for ev, utt in self.stream_turns]
         self.state["rng_state"] = self._serialize_rng_state()
         self.state["reward_baseline"] = self.reward_baseline.to_dict()
+        self.state["cycle_replay_added"] = int(self._cycle_replay_added)
+        self.state["cycle_candidates"] = [
+            SalienceReplayBuffer._item_to_dict(it) for it in self._cycle_candidates
+        ]
         tmp_path = self.state_path.with_name(f".state.{os.getpid()}.json.tmp")
         try:
             with tmp_path.open("w", encoding="utf-8") as f:
@@ -198,6 +205,12 @@ class NeuroPlasticOrganism:
                 self._restore_rng_state(self.state["rng_state"])
             if "reward_baseline" in self.state:
                 self.reward_baseline.load_dict(self.state["reward_baseline"])
+            self._cycle_replay_added = int(self.state.get("cycle_replay_added", 0))
+            self._cycle_candidates = [
+                SalienceReplayBuffer._dict_to_item(rec)
+                for rec in self.state.get("cycle_candidates", [])
+                if isinstance(rec, dict)
+            ]
             return
 
         # Fresh birth: record baseline probe metrics at t=0 (exact Base distribution).
@@ -517,17 +530,22 @@ class NeuroPlasticOrganism:
 
         added_to_replay = False
         if not turn.empty_fallback:
+            replay_item = ReplayItem(
+                heartbeat=hb,
+                context_text=turn.context_text,
+                utterance_text=turn.utterance,
+                reward=learning_signal,
+                telemetry=reward_telemetry,
+                raw_reward=raw_reward,
+            )
             added_to_replay = self.replay_buffer.add(
-                ReplayItem(
-                    heartbeat=hb,
-                    context_text=turn.context_text,
-                    utterance_text=turn.utterance,
-                    reward=learning_signal,
-                    telemetry=reward_telemetry,
-                    raw_reward=raw_reward,
-                ),
+                replay_item,
                 force=not self.config.neuromod_enabled,
             )
+            if added_to_replay:
+                self._cycle_replay_added += 1
+            else:
+                self._cycle_candidates.append(replay_item)
 
         result: dict[str, Any] = {
             "heartbeat": hb,
@@ -575,6 +593,15 @@ class NeuroPlasticOrganism:
         self._require_alive()
 
         cycle_idx = int(self.state["sleep_cycle"]) + 1
+        if self.config.neuromod_enabled and self.config.min_replay_per_cycle > 0:
+            self.replay_buffer.ensure_cycle_minimum(
+                candidates=self._cycle_candidates,
+                added_this_cycle=self._cycle_replay_added,
+                min_items=self.config.min_replay_per_cycle,
+            )
+        self._cycle_replay_added = 0
+        self._cycle_candidates.clear()
+
         shift_score = self.reward_baseline.regime_shift_score if self.config.use_advantage_baseline else 0.0
         cur_hb = int(self.state["heartbeat"])
         selected = self.replay_buffer.sample_for_sleep(
@@ -595,6 +622,7 @@ class NeuroPlasticOrganism:
             current_kl_base=prev_kl_base,
             kl_max_threshold=self.config.kl_max_threshold,
             aging_active=prev_aging,
+            regime_shift_score=shift_score,
         )
 
         # Evaluate vital signs BEFORE committing weights to disk to prevent Split-Brain
@@ -641,6 +669,10 @@ class NeuroPlasticOrganism:
             "stagnation_cycles": stagnation_cycles,
             "aging_warning": aging_warning,
             "effective_kl_base_weight": float(sleep_stats.get("effective_kl_base_weight", 0.15)),
+            "effective_kl_prev_weight": float(sleep_stats.get("effective_kl_prev_weight", 0.35)),
+            "effective_lr_slow": float(
+                sleep_stats.get("effective_lr_slow", self.sleep_consolidator.config.lr_slow)
+            ),
             "regime_shift_score": round(float(shift_score), 4),
             "replay_short_term": self.replay_buffer.short_term_count,
             "replay_long_term": self.replay_buffer.long_term_count,

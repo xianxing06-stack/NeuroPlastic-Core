@@ -648,7 +648,7 @@ def plot_long_horizon_100c(lh100_path: Path, output_path: Path) -> None:
     ax1_r = ax1.twinx()
     ax1_r.plot(cycles, w_base, color="#D97706", linestyle=":", linewidth=1.8, label="Adaptive w_base")
     ax1_r.set_ylabel("Adaptive w_base Weight", color="#D97706")
-    ax1_r.set_ylim(0.0, 0.65)
+    ax1_r.set_ylim(0.0, max(0.80, max(w_base) * 1.18))
     ax1_r.grid(False)
     l1, lb1 = ax1.get_legend_handles_labels()
     l2, lb2 = ax1_r.get_legend_handles_labels()

@@ -55,18 +55,39 @@ class RewardBaselineTracker:
         initial_baseline: float = 0.0,
         fast_beta: float = 0.25,
         slow_beta: float = 0.04,
+        shift_threshold: float = 0.35,
+        shift_latch_decay: float = 0.98,
     ) -> None:
         self.ema_beta = max(1e-4, min(1.0, float(ema_beta)))
         self.fast_beta = max(1e-4, min(1.0, float(fast_beta)))
         self.slow_beta = max(1e-4, min(1.0, float(slow_beta)))
+        self.shift_threshold = max(0.0, float(shift_threshold))
+        self.shift_latch_decay = max(0.0, min(1.0, float(shift_latch_decay)))
         self.baseline = float(initial_baseline)
         self.ema_fast = float(initial_baseline)
         self.ema_slow = float(initial_baseline)
         self.ema_sq = 0.0
+        self._shift_latch = 0.0
         self.count = 0
 
+    def _instant_regime_shift_score(self) -> float:
+        """Compute instantaneous variance-normalized regime-shift surprise in [0, 1]."""
+        if self.count < 12:
+            return 0.0
+        fast_corr = self.ema_fast / max(1e-8, 1.0 - (1.0 - self.fast_beta) ** self.count)
+        slow_corr = self.ema_slow / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
+        sq_corr = self.ema_sq / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
+        var_est = max(0.0, sq_corr - slow_corr * slow_corr)
+        # Normalize gap by empirical reward SD (floored at 0.25) so high-variance stationary
+        # zero-mean noise does not spuriously saturate the shift detector.
+        scale = max(0.25, math.sqrt(var_est))
+        z_gap = abs(fast_corr - slow_corr) / scale
+        if z_gap <= self.shift_threshold:
+            return 0.0
+        return float(max(0.0, min(1.0, (z_gap - self.shift_threshold) / 1.05)))
+
     def compute_advantage(self, raw_reward: float) -> tuple[float, float]:
-        """Return `(advantage, baseline_used)` and update primary + fast/slow EMAs."""
+        """Return `(advantage, baseline_used)` and update primary + fast/slow EMAs + shift latch."""
         r = max(-1.0, min(1.0, float(raw_reward)))
         baseline_used = self.baseline
         advantage = max(-1.0, min(1.0, r - baseline_used))
@@ -81,34 +102,27 @@ class RewardBaselineTracker:
             self.ema_slow = (1.0 - self.slow_beta) * self.ema_slow + self.slow_beta * r
             self.ema_sq = (1.0 - self.slow_beta) * self.ema_sq + self.slow_beta * (r * r)
         self.count += 1
+        instant = self._instant_regime_shift_score()
+        self._shift_latch = max(instant, self._shift_latch * self.shift_latch_decay)
         return advantage, baseline_used
 
     @property
     def regime_shift_score(self) -> float:
-        """Return variance-normalized self-supervised regime-shift surprise in [0, 1]."""
-        if self.count < 12:
-            return 0.0
-        fast_corr = self.ema_fast / max(1e-8, 1.0 - (1.0 - self.fast_beta) ** self.count)
-        slow_corr = self.ema_slow / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
-        sq_corr = self.ema_sq / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
-        var_est = max(0.0, sq_corr - slow_corr * slow_corr)
-        # Normalize gap by empirical reward SD (floored at 0.25) so high-variance stationary
-        # zero-mean noise does not spuriously saturate the shift detector.
-        scale = max(0.25, math.sqrt(var_est))
-        z_gap = abs(fast_corr - slow_corr) / scale
-        if z_gap <= 0.45:
-            return 0.0
-        return float(max(0.0, min(1.0, (z_gap - 0.45) / 1.05)))
+        """Return sustained (latched) self-supervised regime-shift surprise in [0, 1]."""
+        return float(max(0.0, min(1.0, max(self._instant_regime_shift_score(), self._shift_latch))))
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "ema_beta": self.ema_beta,
             "fast_beta": self.fast_beta,
             "slow_beta": self.slow_beta,
+            "shift_threshold": self.shift_threshold,
+            "shift_latch_decay": self.shift_latch_decay,
             "baseline": round(self.baseline, 6),
             "ema_fast": round(self.ema_fast, 6),
             "ema_slow": round(self.ema_slow, 6),
             "ema_sq": round(self.ema_sq, 6),
+            "shift_latch": round(self._shift_latch, 6),
             "count": int(self.count),
         }
 
@@ -121,6 +135,10 @@ class RewardBaselineTracker:
             self.fast_beta = max(1e-4, min(1.0, float(data["fast_beta"])))
         if "slow_beta" in data:
             self.slow_beta = max(1e-4, min(1.0, float(data["slow_beta"])))
+        if "shift_threshold" in data:
+            self.shift_threshold = max(0.0, float(data["shift_threshold"]))
+        if "shift_latch_decay" in data:
+            self.shift_latch_decay = max(0.0, min(1.0, float(data["shift_latch_decay"])))
         if "baseline" in data:
             self.baseline = float(data["baseline"])
         if "ema_fast" in data:
@@ -129,6 +147,8 @@ class RewardBaselineTracker:
             self.ema_slow = float(data["ema_slow"])
         if "ema_sq" in data:
             self.ema_sq = float(data["ema_sq"])
+        if "shift_latch" in data:
+            self._shift_latch = max(0.0, min(1.0, float(data["shift_latch"])))
         if "count" in data:
             self.count = int(data["count"])
 
@@ -627,6 +647,31 @@ class SalienceReplayBuffer:
             self._offer_long_term(evicted)
         self._short_term.append(item)
         return True
+
+    def ensure_cycle_minimum(
+        self,
+        candidates: list[ReplayItem],
+        added_this_cycle: int,
+        min_items: int = 2,
+    ) -> int:
+        """Guarantee at least `min_items` replay entries per sleep cycle to prevent starvation.
+
+        When fewer than `min_items` heartbeats exceeded `salience_threshold` during the waking
+        cycle (e.g., after EMA Advantage centering shrinks `|A|`), admits the top-`|A|`
+        candidate items from the cycle in chronological order.
+        """
+        shortfall = max(0, int(min_items) - max(0, int(added_this_cycle)))
+        if shortfall <= 0 or not candidates:
+            return 0
+        ranked = sorted(
+            candidates,
+            key=lambda it: (abs(float(it.reward)), int(it.heartbeat)),
+            reverse=True,
+        )[:shortfall]
+        ranked.sort(key=lambda it: int(it.heartbeat))
+        for it in ranked:
+            self.add(it, force=True)
+        return len(ranked)
 
     @staticmethod
     def _select_tier_balanced(

@@ -130,33 +130,56 @@ def compute_adaptive_kl_base_weight(
     current_kl_base: float | None,
     kl_max_threshold: float = 2.0,
     min_weight: float = 0.05,
-    max_weight: float = 0.60,
+    max_weight: float = 1.50,
     aging_active: bool = False,
 ) -> float:
     """Dynamically modulate the Base KL anchor weight as a smooth brake vs KL headroom.
 
     - Far from `kl_max_threshold` (`u < 0.25`): relaxes anchor toward `min_weight` to
       preserve lifelong plasticity.
-    - Mid-range (`0.25 <= u < 0.70`): smoothly increases resistance.
-    - Near limit (`u >= 0.70`): applies a strong convex brake up to `max_weight` to
-      prevent sudden-death KL exceedance over hundreds of cycles.
+    - Mid-range (`0.25 <= u < 0.55`): smoothly ramps from `base_weight` to `0.50`.
+    - High/danger range (`u >= 0.55`, i.e. `KL >= 1.10` for limit `2.0`): applies a
+      strong quadratic brake (`^2.0`) up to `max_weight` (`1.50`) to absorb Top-k
+      lower-bound attenuation (~71% capture) and prevent overshoot over 100+ cycles.
     - If non-lethal aging/stagnation is flagged while KL has headroom (`u < 0.50`),
       gently eases the anchor to restore plasticity.
     """
     if current_kl_base is None or not math.isfinite(float(current_kl_base)):
         return float(base_weight)
     u = max(0.0, min(1.0, float(current_kl_base) / max(1e-6, float(kl_max_threshold))))
-    mid_high = max(float(base_weight), min(float(max_weight), 0.35))
+    mid_high = max(float(base_weight), min(float(max_weight), 0.50))
     if u < 0.25:
         w = float(min_weight) + (float(base_weight) - float(min_weight)) * (u / 0.25)
-    elif u < 0.70:
-        w = float(base_weight) + (mid_high - float(base_weight)) * ((u - 0.25) / 0.45)
+    elif u < 0.55:
+        w = float(base_weight) + (mid_high - float(base_weight)) * ((u - 0.25) / 0.30)
     else:
-        w = mid_high + (float(max_weight) - mid_high) * (((u - 0.70) / 0.30) ** 1.5)
+        w = mid_high + (float(max_weight) - mid_high) * (((u - 0.55) / 0.45) ** 2.0)
 
     if aging_active and u < 0.50:
         w = max(float(min_weight), w * 0.65)
     return float(max(min_weight, min(max_weight, w)))
+
+
+def compute_effective_lr_slow(
+    lr_slow: float,
+    current_kl_base: float | None,
+    kl_max_threshold: float = 2.0,
+) -> float:
+    """Automatically throttle `lr_slow` in high-KL danger zones to prevent 1-step overshoot death.
+
+    - `u >= 0.85` (`KL >= 1.70` for limit `2.0`): `0.25x` learning rate.
+    - `u >= 0.75` (`KL >= 1.50` for limit `2.0`): `0.50x` learning rate.
+    - Below `0.75`: full `1.0x` learning rate.
+    """
+    base_lr = float(lr_slow)
+    if current_kl_base is None or not math.isfinite(float(current_kl_base)) or kl_max_threshold <= 0.0:
+        return base_lr
+    u = max(0.0, float(current_kl_base) / max(1e-6, float(kl_max_threshold)))
+    if u >= 0.85:
+        return base_lr * 0.25
+    if u >= 0.75:
+        return base_lr * 0.50
+    return base_lr
 
 
 @dataclass
@@ -182,7 +205,7 @@ class SleepConfig:
     kl_topk: int = 128  # Top-k + tail KL; set 0 for legacy full-vocab exact KL
     adaptive_kl_base: bool = True
     kl_base_min_weight: float = 0.05
-    kl_base_max_weight: float = 0.60
+    kl_base_max_weight: float = 1.50
     downweight_leading_format: bool = True
     leading_format_weight: float = 0.0
     leading_format_kl_boost: float = 2.5
@@ -213,17 +236,21 @@ class SleepConsolidator:
         self._base_logp_cache.clear()
 
     def _get_or_create_optimizer(
-        self, controller: PlasticModelController, slow_params: list[torch.nn.Parameter]
+        self,
+        controller: PlasticModelController,
+        slow_params: list[torch.nn.Parameter],
+        lr_override: float | None = None,
     ) -> torch.optim.Optimizer:
         cfg = self.config
+        eff_lr = float(cfg.lr_slow if lr_override is None else lr_override)
         gen = int(getattr(controller, "_plastic_generation", 0))
         opt_key = (gen, tuple(id(p) for p in slow_params))
         if cfg.persist_optimizer and self._optimizer is not None and self._optimizer_key == opt_key:
             for group in self._optimizer.param_groups:
-                group["lr"] = cfg.lr_slow
+                group["lr"] = eff_lr
                 group["weight_decay"] = cfg.weight_decay
             return self._optimizer
-        opt = torch.optim.AdamW(slow_params, lr=cfg.lr_slow, weight_decay=cfg.weight_decay)
+        opt = torch.optim.AdamW(slow_params, lr=eff_lr, weight_decay=cfg.weight_decay)
         if cfg.persist_optimizer:
             self._optimizer = opt
             self._optimizer_key = opt_key
@@ -354,6 +381,7 @@ class SleepConsolidator:
         current_kl_base: float | None = None,
         kl_max_threshold: float = 2.0,
         aging_active: bool = False,
+        regime_shift_score: float = 0.0,
     ) -> dict[str, Any]:
         """Run one sleep consolidation phase on the Slow layer and wash out Fast."""
         model = controller.model
@@ -373,6 +401,22 @@ class SleepConsolidator:
             else float(cfg.kl_base_weight)
         )
         eff_kl_prev_w = float(cfg.kl_prev_weight) * (0.75 if (aging_active and cfg.adaptive_kl_base) else 1.0)
+        if (
+            cfg.adaptive_kl_base
+            and float(regime_shift_score) > 0.25
+            and (current_kl_base is None or float(current_kl_base) < 1.2)
+        ):
+            eff_kl_prev_w = min(eff_kl_prev_w, 0.18)
+
+        eff_lr_slow = (
+            compute_effective_lr_slow(
+                lr_slow=cfg.lr_slow,
+                current_kl_base=current_kl_base,
+                kl_max_threshold=kl_max_threshold,
+            )
+            if (cfg.enable_kl_anchors and cfg.adaptive_kl_base)
+            else float(cfg.lr_slow)
+        )
 
         if not replay_items:
             if washout_fast:
@@ -387,6 +431,7 @@ class SleepConsolidator:
                 "max_grad_norm_seen": 0.0,
                 "effective_kl_base_weight": eff_kl_base_w,
                 "effective_kl_prev_weight": eff_kl_prev_w,
+                "effective_lr_slow": eff_lr_slow,
                 "slow_delta_norm": 0.0,
                 "kl_topk": int(cfg.kl_topk),
                 "nan_detected": False,
@@ -396,7 +441,7 @@ class SleepConsolidator:
         controller.snapshot_prev_slow()
         controller.set_trainable("sleep")
         slow_params = controller.slow_parameters()
-        optimizer = self._get_or_create_optimizer(controller, slow_params)
+        optimizer = self._get_or_create_optimizer(controller, slow_params, lr_override=eff_lr_slow)
 
         total_loss = 0.0
         total_reward_ce = 0.0
@@ -692,6 +737,7 @@ class SleepConsolidator:
             "max_grad_norm_seen": max_grad_norm_seen,
             "effective_kl_base_weight": eff_kl_base_w,
             "effective_kl_prev_weight": eff_kl_prev_w,
+            "effective_lr_slow": eff_lr_slow,
             "slow_delta_norm": slow_delta_norm,
             "kl_topk": int(cfg.kl_topk),
             "nan_detected": nan_detected,

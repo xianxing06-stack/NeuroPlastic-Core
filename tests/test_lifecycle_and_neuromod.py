@@ -548,7 +548,7 @@ def test_adaptive_kl_anchor_and_aging_monitor(tmp_path: Path) -> None:
     w_no_aging = compute_adaptive_kl_base_weight(
         0.15, current_kl_base=0.40, kl_max_threshold=2.0, aging_active=False
     )
-    assert 0.05 <= w_low < w_mid < w_high <= 0.60
+    assert 0.05 <= w_low < w_mid < w_high <= 1.50
     assert w_aging < w_no_aging
 
     # Verify non-lethal aging monitor flags stagnation when slow_delta_norm stays near 0.
@@ -634,6 +634,156 @@ def test_format_zero_reward_and_local_base_kl_boost() -> None:
     # Default: leading '[' and '1.' get 0.0 reward weight and 2.5x Base-KL boost
     assert rw == pytest.approx([0.0, 0.0, 0.0, 1.0, 1.0])
     assert kw == pytest.approx([0.0, 2.5, 2.5, 1.0, 1.0])
+
+
+def test_adaptive_kl_high_regime_and_lr_throttle(tmp_path: Path) -> None:
+    from core.sleep import compute_adaptive_kl_base_weight, compute_effective_lr_slow
+
+    # Early quadratic ramp starts at u=0.55 (KL=1.10 -> w=0.50) and reaches 1.50 at u=1.0
+    w_55 = compute_adaptive_kl_base_weight(0.15, current_kl_base=1.10, kl_max_threshold=2.0)
+    w_70 = compute_adaptive_kl_base_weight(0.15, current_kl_base=1.40, kl_max_threshold=2.0)
+    w_90 = compute_adaptive_kl_base_weight(0.15, current_kl_base=1.80, kl_max_threshold=2.0)
+    w_100 = compute_adaptive_kl_base_weight(0.15, current_kl_base=2.00, kl_max_threshold=2.0)
+    assert w_55 == pytest.approx(0.50, abs=1e-4)
+    assert w_55 < w_70 < w_90 < w_100
+    assert w_90 > 1.0
+    assert w_100 == pytest.approx(1.50, abs=1e-4)
+
+    # Danger-zone lr_slow automatic throttling (u>=0.75 -> 0.5x, u>=0.85 -> 0.25x)
+    assert compute_effective_lr_slow(4e-5, current_kl_base=1.40, kl_max_threshold=2.0) == pytest.approx(4e-5)
+    assert compute_effective_lr_slow(4e-5, current_kl_base=1.50, kl_max_threshold=2.0) == pytest.approx(2e-5)
+    assert compute_effective_lr_slow(4e-5, current_kl_base=1.70, kl_max_threshold=2.0) == pytest.approx(1e-5)
+
+    # Verify SleepConsolidator relaxes kl_prev_weight to 0.18 ONLY when shift>0.25 and KL<1.2,
+    # and applies lr_slow throttle at high KL.
+    torch.manual_seed(7)
+    model = _ToyHFCausalLM(num_layers=28, hidden=32, vocab=64)
+    cfg = PlasticConfig(
+        target_layer_start=10, target_layer_end=25, fast_rank=4, fast_alpha=8.0, slow_rank=8, slow_alpha=16.0
+    )
+    ctrl = PlasticModelController(model, cfg)
+    tok = _SimpleTokenizer()
+    cons = SleepConsolidator(SleepConfig(lr_slow=4e-5, epochs=1, kl_topk=32))
+    st_shift_safe = cons.consolidate(
+        ctrl, tok, replay_items=[], current_kl_base=0.80, kl_max_threshold=2.0, regime_shift_score=0.50
+    )
+    assert st_shift_safe["effective_kl_prev_weight"] == pytest.approx(0.18)
+    assert st_shift_safe["effective_lr_slow"] == pytest.approx(4e-5)
+
+    st_shift_danger = cons.consolidate(
+        ctrl, tok, replay_items=[], current_kl_base=1.75, kl_max_threshold=2.0, regime_shift_score=0.50
+    )
+    assert st_shift_danger["effective_kl_prev_weight"] == pytest.approx(0.35)
+    assert st_shift_danger["effective_lr_slow"] == pytest.approx(1e-5)
+    assert st_shift_danger["effective_kl_base_weight"] > 1.0
+
+
+def test_regime_shift_latch_decay_and_persistence() -> None:
+    from core.neuromod import RewardBaselineTracker
+
+    tracker = RewardBaselineTracker(ema_beta=0.10, fast_beta=0.25, slow_beta=0.04)
+    for _ in range(30):
+        tracker.compute_advantage(0.75)
+    assert tracker.regime_shift_score < 0.10
+
+    # Trigger regime reversal
+    for _ in range(12):
+        tracker.compute_advantage(-0.75)
+    peak_score = tracker.regime_shift_score
+    assert peak_score > 0.70
+
+    # Continue for 36 more heartbeats (3 cycles) in the new stationary regime:
+    # fast/slow EMAs largely catch up, yet the latch (0.96^hb) must keep shift elevated (>0.20)
+    # and decay monotonically once instant score falls below the latch.
+    for _ in range(36):
+        tracker.compute_advantage(-0.75)
+    after_3_cycles = tracker.regime_shift_score
+    assert after_3_cycles > 0.20
+    assert after_3_cycles < peak_score
+
+    # Persistence round-trip preserves latch state exactly
+    saved = tracker.to_dict()
+    restored = RewardBaselineTracker()
+    restored.load_dict(saved)
+    assert restored.regime_shift_score == pytest.approx(after_3_cycles, abs=1e-5)
+
+
+def test_min_replay_per_cycle_prevents_starvation(tmp_path: Path) -> None:
+    from core.neuromod import ReplayItem, SalienceReplayBuffer
+    from envs.base_env import BaseEnv
+
+    # Unit check on SalienceReplayBuffer.ensure_cycle_minimum
+    buf = SalienceReplayBuffer(max_size=40, salience_threshold=0.20, short_term_ratio=0.5, seed=3)
+    cands = [
+        ReplayItem(heartbeat=i, context_text="[event]\n", utterance_text=f"u{i}", reward=r)
+        for i, r in enumerate([0.02, -0.15, 0.05, 0.18, -0.09], start=1)
+    ]
+    for it in cands:
+        assert buf.add(it) is False
+    assert len(buf) == 0
+
+    added = buf.ensure_cycle_minimum(candidates=cands, added_this_cycle=0, min_items=2)
+    assert added == 2
+    assert len(buf) == 2
+    # Must admit top-2 by |A|: hb=2 (-0.15) and hb=4 (+0.18), in chronological order
+    assert [it.heartbeat for it in buf._short_term] == [2, 4]
+
+    # When 1 item already met salience threshold, only 1 fallback item is added
+    buf2 = SalienceReplayBuffer(max_size=40, salience_threshold=0.20, short_term_ratio=0.5, seed=3)
+    assert buf2.ensure_cycle_minimum(candidates=cands, added_this_cycle=1, min_items=2) == 1
+    assert [it.heartbeat for it in buf2._short_term] == [4]
+    # When >= 2 already met threshold, 0 fallback items are added
+    assert buf2.ensure_cycle_minimum(candidates=cands, added_this_cycle=2, min_items=2) == 0
+
+    # End-to-end check in NeuroPlasticOrganism: even with tiny sub-threshold rewards (|A| < 0.2),
+    # sleep guarantees at least 2 replay items enter the buffer.
+    class _LowSignalEnv(BaseEnv):
+        def __init__(self) -> None:
+            self.t = 0
+
+        def reset(self, seed: int | None = None) -> tuple[str, dict[str, Any]]:
+            self.t = 0
+            return self.observe()
+
+        def observe(self) -> tuple[str, dict[str, Any]]:
+            return f"[event t={self.t} energy=0.50]", {"t": self.t}
+
+        def step(self, agent_text: str) -> tuple[str, dict[str, Any]]:
+            self.t += 1
+            # Produces small alternating raw rewards around +/-0.08 so |A| < 0.20
+            r = 0.08 if (self.t % 2 == 0) else -0.06
+            return self.observe()[0], {"raw_reward": r}
+
+    torch.manual_seed(13)
+    model = _ToyHFCausalLM(num_layers=28, hidden=32, vocab=64)
+    cfg = PlasticConfig(
+        target_layer_start=10, target_layer_end=25, fast_rank=4, fast_alpha=8.0, slow_rank=8, slow_alpha=16.0
+    )
+    ctrl = PlasticModelController(model, cfg)
+    tok = _SimpleTokenizer()
+    probe_eval = ProbeEvaluator(
+        probes=["[event t=1 energy=0.50]\n"],
+        validation_texts=["[event t=1]\nquiet shelter"],
+        behavior_scorer=analyze_utterance_behavior,
+    )
+    org_cfg = OrganismConfig(
+        agent_id="min-replay-test",
+        run_dir=str(tmp_path / "min_replay_org"),
+        seed=13,
+        sleep_interval=6,
+        min_replay_per_cycle=2,
+        kl_max_threshold=5.0,
+        generate_probe_samples_on_sleep=False,
+        sleep_config=SleepConfig(lr_slow=1e-4, epochs=1, kl_topk=32),
+    )
+    org = NeuroPlasticOrganism(ctrl, tok, probe_eval, org_cfg)
+    env = _LowSignalEnv()
+    last_res = None
+    for _ in range(6):
+        last_res = org.heartbeat(env, auto_sleep=True)
+    assert last_res is not None and last_res["sleep_report"] is not None
+    assert len(org.replay_buffer) >= 2
+    assert last_res["sleep_report"]["sleep_stats"]["num_items"] >= 2
 
 
 
