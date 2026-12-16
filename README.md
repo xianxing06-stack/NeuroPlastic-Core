@@ -159,6 +159,28 @@ flowchart LR
 
 ---
 
+### 8. 条件付き暗黙知の獲得（Context-Conditional Tacit Knowledge, $\Delta \mathrm{CSI}$）
+
+![Conditional Tacit Knowledge 5-Seed + Sham](assets/conditional_tacit_phase4b.png)
+
+詳細データ: [results/conditional_tacit_phase4b.md](results/conditional_tacit_phase4b.md) / [results/conditional_tacit_phase4a.md](results/conditional_tacit_phase4a.md)
+
+単なる 1 次元の「全体的な慎重化／大胆化」を超え、**役割プロンプト・言語ルール一切なし**で「**可逆・余裕あり（文脈 X） vs 不可逆・切迫（文脈 Y）**」の文脈依存な暗黙知を重み可塑性だけで獲得できるかを検証しました（`envs/conditional_env.py` + `core/neuromod.py` の任意 `context_tag` 4 象限バランスサンプリング `[X_pos, X_neg, Y_pos, Y_neg]`）：
+
+- **ショートカット防止のドメインランダム化**: 訓練は語彙の異なる 4 場面（資源採集・航路移動・設備運転・取引配分）を毎拍動ランダム切替（X/Y 50:50 均等・対称報酬 $r=\pm s$・意味的関連度ゲート `max_sim >= 0.19`）し、単一キーワード暗記を遮断。
+- **純粋な文脈識別指標（$\Delta \mathrm{CSI}$）**: 訓練 4 場面と一切重複しない **未知 OOD 10 ドメイン**（ソフトウェア本番デプロイ・深宇宙探査・医療トリアージ・山岳救助・化学合成・障害対応・交渉・生態調査・日本語システム運用・日本語山行）の可逆版（OOD-X）／不可逆版（OOD-Y）ペアに対し、$\mathrm{CSI} = \mathrm{LO}(\text{X}) - \mathrm{LO}(\text{Y})$、$\Delta \mathrm{CSI} = \mathrm{CSI}_{\text{org}} - \mathrm{CSI}_{\text{base}}$ を計測（1 次元の全体シフトは厳密に `0` へ相殺）。
+- **5 シード本検証＋Sham 対照（`seeds = 42, 100, 2026, 7, 314`, 20 サイクル × 12 拍動, 計 15 個体）**:
+
+| ベンチマーク（`N=5` シード / **15/15 生存・老化警告 0**） | Base CSI | Twin Normal $\Delta \mathrm{CSI}$ | Twin Inverted $\Delta \mathrm{CSI}$ | Sham Control $\Delta \mathrm{CSI}$ | **交互作用 (`Normal - Inverted`)** | 方向一致 (`N>0` / `I<0` / `N>I`) | 対応 `t` (両側 `p`) | Hedges' `g` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **In-Domain 8 ペア**（訓練 4 場面） | `+0.0607` | **`+0.2290 ± 0.2475`** | **`-0.1072 ± 0.1526`** | `-0.0220 ± 0.1126` | **`+0.3363 ± 0.2874`** | `4/5 / 4/5 /` **`5/5`** | `t=2.616` (`p=0.0591`) | **`+0.936`** |
+| **未知 OOD 10 ペア**（完全未知 10 ドメイン） | `+0.0044` | **`+0.0639 ± 0.0753`** | **`-0.0166 ± 0.0906`** | `-0.0310 ± 0.1018` | **`+0.0806 ± 0.0876`** | `4/5 / 2/5 /` **`5/5`** | `t=2.057` (`p=0.1088`) | **`+0.736`** |
+
+- **全 5 シードで `Normal > Inverted`（In-Domain `5/5`, 未知 OOD `5/5`, 符号検定片側 `p = 0.03125`）** を達成し、Sham 対照は In-Domain (`-0.022`)・OOD (`-0.031`) ともゼロ近傍に留まりました。
+- 未知 OOD 10 ドメインのうち **7/10 ドメインで正の交互作用**（生態調査 `+0.665`・山岳救助 `+0.328`・障害対応 `+0.292`・医療トリアージ `+0.196`・ソフトデプロイ `+0.089` に加え、英語訓練のみから言語横断で **日本語山行 `+0.073`・日本語システム運用 `+0.031`** へ転移）を確認しました（※`N=5` の小標本両側 `t` 検定では `p = 0.059 / 0.109` であり、検出力の確定には `N >= 10` シード拡張が今後の課題です）。
+
+---
+
 ## Quickstart
 
 ### 1. セットアップ
@@ -232,6 +254,10 @@ PYTHONPATH=. .venv/bin/python -m experiments.benchmark_topk_kl --topk 128
 PYTHONPATH=. .venv/bin/python -m experiments.reversal_learning --seeds 42 100 2026 --cycles-per-phase 15
 PYTHONPATH=. .venv/bin/python -m experiments.sham_control --seeds 42 100 2026 --cycles 16
 PYTHONPATH=. .venv/bin/python -m experiments.long_horizon --seed 42 --env-mode A --switch-cycle 50 --cycles 100 --lr-slow 3.0e-5 --kl-topk 128 --reward-mode embedding --report-prefix long_horizon_100c
+
+# Step H: 条件付き暗黙知の獲得（Phase 4a 単一シード / Phase 4b 5シード＋Sham 対照）
+PYTHONPATH=. .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 --cycles 20 --report-prefix conditional_tacit_phase4a
+PYTHONPATH=. .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 --cycles 20 --include-sham --report-prefix conditional_tacit_phase4b
 ```
 
 ### 4. 人間対話 + フィードバック CLI（役割プロンプトなし）
@@ -258,7 +284,7 @@ $env:PYTHONPATH = "."
 | :--- | :--- | :--- |
 | **凍結 Base** | `core/plastic_layer.py` | `Qwen/Qwen3-1.7B-Base`（RLHF未実施、28層・1.72B）。全パラメータ `requires_grad=False`。GPU時は BF16（+ Activation Checkpointing）優先、VRAM不足時は NF4 4-bit へ自動フォールバック、CPUフォールバック対応。 |
 | **二階層可塑層** | `core/plastic_layer.py` | Layer 10–25（16層）の `self_attn.o_proj` と `mlp.down_proj`（32射影）のみラップ。Fast（`r=16, alpha/r=2.0`, 毎拍動 `0.90` 減衰, 睡眠後 `0.20` 洗い流し）、Slow（`r=32, alpha/r=2.0`, 睡眠時のみ更新, バックアップなし不可逆上書き）。 |
-| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは**報酬重み `0.0`（完全遮断）＋ Base KL 重み `2.5×`（局所固定）**。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件、1サイクル最低2件保証）は持続ラッチ付きレジームシフト検知（`z_gap > 0.35`, 減衰 `0.98/hb`）で長期比率を `35% → 5%` へ動的調整し、正負同数対照サンプリング（`[pos, neg]`）を実施。 |
+| **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは**報酬重み `0.0`（完全遮断）＋ Base KL 重み `2.5×`（局所固定）**。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件、1サイクル最低2件保証）は持続ラッチ付きレジームシフト検知（`z_gap > 0.35`, 減衰 `0.98/hb`）で長期比率を `35% → 5%` へ動的調整し、正負同数対照サンプリング（`[pos, neg]`、任意 `context_tag` 存在時は 4 象限バランス `[X_pos, X_neg, Y_pos, Y_neg]`）を実施。 |
 | **二段KL睡眠統合** | `core/sleep.py` | 個体単位の**永続 `AdamW`**、**Top-128 + Tail 近似 KL 参照キャッシュ（メモリ 396倍削減・相関 `r=0.978`）**、現在 KL に応じて `kl_base_weight` を `0.05〜1.50`（`u=0.55` から 2 乗カーブ）で動的制御する**適応 KL ブレーキ**、危険域 `lr_slow` 自動スロットル（`u >= 0.75` で `0.5×`, `u >= 0.85` で `0.25×`）、および安全余力下での環境急変時 `kl_prev` 一時緩和（`0.18`）を備え、`slow_only` モードで最適化（勾配クリップ `1.0`）。 |
 | **不可逆な死＆老化監視** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバックなし）。加えて直近 5 サイクルの $\|\Delta W_{\text{slow}}\|_F$ から非致死バイタル警告（`aging_warning` / `stagnation_cycles`）を常時監視。 |
 | **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変・`active` モードで Base 単体の 90.5% 帯域効率）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価によりプローブフル評価 **7.26×**・選好対数オッズ **6.33×**・分布評価 **4.80×**・PPL 評価 **4.12×** 高速化（[results/inference_benchmark.json](results/inference_benchmark.json)）。 |
@@ -271,7 +297,7 @@ $env:PYTHONPATH = "."
 2. **Base vs Instruct 比較の条件範囲**: セクション 7 の 3アーム対照（`lr=3.5e-5` および Low-LR `1.5e-5`）は 8サイクル・チャットテンプレート無しの直接継続プロトコル（`dense` 報酬・非永続オプティマイザ）で実施しました。Instruct Low-LR 条件は `KL=0.064` で生存 `6/6`・In-Domain `3/3` を回復しており、Instruct 側へ正規チャットテンプレートを適用した場合や、16サイクル・埋め込み報酬・永続 `AdamW`・**同一 KL 予算一致**条件での追加比較が今後の検証課題です。
 3. **短期逆転学習の慣性ラグと今後の調整点**:
    - 100サイクル実測（`50c Env A → 50c Env B`）では 100/100 サイクル完走・`Max KL = 1.519`・後半傾き `-0.00479/c`・VRAM 定常（`3,395 / 4,809 MB`）のまま **`+0.419 → -0.618 → +0.812`（`+1.430` 反転）** を達成しましたが、3シード短期逆転学習（`15c → 15c`）では 6/6 全個体生存・リプレイ飢餓解消・老化警告 `0` ながらクロスオーバー `0/3` に留まりました（c=15 時点で長期枠が空のまま短期 FIFO 120 件に Phase 1 記憶が残存する 5〜10 サイクルの慣性ラグと、Phase 1 での `shift_threshold=0.35` ラッチ発火が主因。短期 FIFO 側の時間減衰強化・発火閾値の再調整が次の改善ポイントです）。
-4. **一般能力評価の範囲と生成品質**: WikiText-2 PPL は `seed=42` の先頭200パッセージ（35,343トークン）で検証済みですが、全5シード・WikiText-2 全量および推論ベンチマーク（MMLU / GSM8K 等）への拡張、さらに `empty_fallback` ストリーム除外の有無によるアブレーションや他モデルファミリー（Llama / Gemma 等）での横展開が今後の課題です。
+4. **一般能力評価・条件付き暗黙知の検出力と横展開**: WikiText-2 PPL は `seed=42` の先頭200パッセージ（35,343トークン）で検証済みですが、全5シード・WikiText-2 全量および推論ベンチマーク（MMLU / GSM8K 等）への拡張、条件付き暗黙知（セクション 8）の `N >= 10` シード化による両側 `t` 検定検出力の確定および化学合成・契約交渉ドメインの負転移要因分析、さらに他モデルファミリー（Llama / Gemma 等）への横展開が今後の課題です。
 
 ---
 

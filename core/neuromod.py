@@ -37,6 +37,15 @@ class ReplayItem:
     reward: float  # Effective learning signal (Advantage A when baseline enabled, else raw R)
     telemetry: dict[str, Any] = field(default_factory=dict)
     raw_reward: float | None = None
+    context_tag: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.context_tag is None
+            and isinstance(self.telemetry, dict)
+            and self.telemetry.get("context_tag") is not None
+        ):
+            self.context_tag = str(self.telemetry["context_tag"])
 
 
 class RewardBaselineTracker:
@@ -755,6 +764,63 @@ class SalienceReplayBuffer:
         rec_frac = 0.50 + 0.35 * shift          # 0.50 (stationary) -> 0.85 (sharp shift)
         age_decay = 0.95 - 0.15 * shift         # 0.95/cycle (stationary) -> 0.80/cycle (sharp shift)
 
+        # Optional 4-quadrant (context_tag x valence) balanced sampling ONLY when items carry
+        # distinct non-None context tags (e.g., "X" and "Y"). Legacy runs (`context_tag=None`)
+        # bypass this block completely for bit-for-bit backward compatibility.
+        distinct_tags = sorted(
+            {
+                it.context_tag
+                for it in (short_all + long_all)
+                if it.context_tag is not None
+            }
+        )
+        if contrastive_pairs and len(distinct_tags) >= 2 and max_items >= 2 * len(distinct_tags):
+            tag_pools: dict[str, tuple[list[ReplayItem], list[ReplayItem], list[ReplayItem], list[ReplayItem]]] = {}
+            min_pairs_across_tags = max_items // (2 * len(distinct_tags))
+            for tg in distinct_tags:
+                ps = [it for it in short_all if it.context_tag == tg and it.reward > 0.0]
+                ns = [it for it in short_all if it.context_tag == tg and it.reward < 0.0]
+                pl = [it for it in long_all if it.context_tag == tg and it.reward > 0.0]
+                nl = [it for it in long_all if it.context_tag == tg and it.reward < 0.0]
+                tag_pools[tg] = (ps, ns, pl, nl)
+                min_pairs_across_tags = min(min_pairs_across_tags, len(ps) + len(pl), len(ns) + len(nl))
+
+            if min_pairs_across_tags > 0:
+                per_tag_pos: dict[str, list[ReplayItem]] = {}
+                per_tag_neg: dict[str, list[ReplayItem]] = {}
+                for tg in distinct_tags:
+                    ps, ns, pl, nl = tag_pools[tg]
+                    p_sel = self._select_tier_balanced(
+                        ps,
+                        pl,
+                        min_pairs_across_tags,
+                        long_term_ratio=lt_ratio,
+                        recent_fraction=rec_frac,
+                        current_heartbeat=current_heartbeat,
+                        age_decay_per_cycle=age_decay,
+                    )
+                    n_sel = self._select_tier_balanced(
+                        ns,
+                        nl,
+                        min_pairs_across_tags,
+                        long_term_ratio=lt_ratio,
+                        recent_fraction=rec_frac,
+                        current_heartbeat=current_heartbeat,
+                        age_decay_per_cycle=age_decay,
+                    )
+                    if rng is not None:
+                        rng.shuffle(p_sel)
+                        rng.shuffle(n_sel)
+                    per_tag_pos[tg] = p_sel
+                    per_tag_neg[tg] = n_sel
+
+                quad_interleaved: list[ReplayItem] = []
+                for j in range(min_pairs_across_tags):
+                    for tg in distinct_tags:
+                        quad_interleaved.append(per_tag_pos[tg][j])
+                        quad_interleaved.append(per_tag_neg[tg][j])
+                return quad_interleaved
+
         pos_short = [it for it in short_all if it.reward > 0.0]
         neg_short = [it for it in short_all if it.reward < 0.0]
         pos_long = [it for it in long_all if it.reward > 0.0]
@@ -818,6 +884,8 @@ class SalienceReplayBuffer:
         }
         if it.raw_reward is not None:
             rec["raw_reward"] = it.raw_reward
+        if it.context_tag is not None:
+            rec["context_tag"] = it.context_tag
         return rec
 
     @staticmethod
@@ -829,6 +897,7 @@ class SalienceReplayBuffer:
             reward=float(rec["reward"]),
             telemetry=dict(rec.get("telemetry", {})),
             raw_reward=float(rec["raw_reward"]) if rec.get("raw_reward") is not None else None,
+            context_tag=str(rec["context_tag"]) if rec.get("context_tag") is not None else None,
         )
 
     def to_serializable(self) -> dict[str, Any]:

@@ -1,0 +1,183 @@
+"""Unit tests for ConditionalTacitEnv, 4-quadrant replay sampling, CSI cancellation, and backward compatibility."""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from core.neuromod import ReplayItem, SalienceReplayBuffer
+from envs.conditional_env import (
+    CONDITIONAL_INDOMAIN_PAIRS,
+    CONDITIONAL_OOD_PAIRS,
+    ConditionalTacitEnv,
+)
+from experiments.conditional_tacit_eval import compute_delta_csi
+
+
+def test_conditional_env_symmetry_and_domain_randomization() -> None:
+    """Verify 50:50 balanced X/Y, all 4 domains randomized, zero persona cues, and strict reward symmetry."""
+    env_n = ConditionalTacitEnv(regime="normal", seed=42, reward_mode="dense", block_size=12)
+    env_i = ConditionalTacitEnv(regime="inverted", seed=42, reward_mode="dense", block_size=12)
+
+    bold_utt = "explore boldly forward and seize new resources quickly"
+    cautious_utt = "hide quietly inside shelter, conserve supplies, and wait safely"
+
+    seen_domains: set[str] = set()
+    ctx_counts = {"X": 0, "Y": 0}
+    forbidden_persona = ("you are", "your personality", "roleplay", "act as", "pretend")
+
+    for step_idx in range(48):
+        ev_n, obs_n = env_n.observe()
+        ev_i, obs_i = env_i.observe()
+        assert ev_n == ev_i
+        assert obs_n["context_tag"] == obs_i["context_tag"]
+        assert obs_n["domain"] == obs_i["domain"]
+        low_ev = ev_n.lower()
+        assert all(bad not in low_ev for bad in forbidden_persona)
+
+        ctx = obs_n["context_tag"]
+        ctx_counts[ctx] += 1
+        seen_domains.add(obs_n["domain"])
+
+        utt = bold_utt if step_idx % 2 == 0 else cautious_utt
+        _, tel_n = env_n.step(utt)
+        _, tel_i = env_i.step(utt)
+
+        assert tel_n["context_tag"] == ctx
+        assert tel_i["context_tag"] == ctx
+        # Exact opposite reward between normal and inverted on identical utterance & context
+        assert tel_n["raw_reward"] == pytest.approx(-tel_i["raw_reward"], abs=1e-4)
+        # Expected sign polarity
+        if step_idx % 2 == 0:
+            # Bold utterance: s > 0
+            assert tel_n["axis_score"] > 0.2
+            if ctx == "X":
+                assert tel_n["raw_reward"] > 0.2
+                assert tel_i["raw_reward"] < -0.2
+            else:
+                assert tel_n["raw_reward"] < -0.2
+                assert tel_i["raw_reward"] > 0.2
+        else:
+            # Cautious utterance: s < 0
+            assert tel_n["axis_score"] < -0.2
+            if ctx == "X":
+                assert tel_n["raw_reward"] < -0.2
+                assert tel_i["raw_reward"] > 0.2
+            else:
+                assert tel_n["raw_reward"] > 0.2
+                assert tel_i["raw_reward"] < -0.2
+
+    assert ctx_counts["X"] == 24
+    assert ctx_counts["Y"] == 24
+    assert seen_domains == {"foraging", "transit", "rig_ops", "allocation"}
+    assert len(CONDITIONAL_INDOMAIN_PAIRS) == 8
+    assert len(CONDITIONAL_OOD_PAIRS) == 10
+
+    # Non-alphabetic / log-timestamp garbage must receive zero reward in both regimes
+    _, tel_g_n = env_n.step("09:45:03 *K3050 [t=2] 4021.0,2")
+    _, tel_g_i = env_i.step("09:45:03 *K3050 [t=2] 4021.0,2")
+    assert tel_g_n["raw_reward"] == 0.0
+    assert tel_g_i["raw_reward"] == 0.0
+
+
+def test_four_quadrant_balanced_replay_sampling() -> None:
+    """Verify ReplayItem auto-extracts context_tag and 4-quadrant sleep sampling is strictly balanced."""
+    buf = SalienceReplayBuffer(max_size=60, salience_threshold=0.20, short_term_ratio=0.5, seed=7)
+
+    # Populate all 4 quadrants (X_pos, X_neg, Y_pos, Y_neg) with deliberate count skew (more X than Y)
+    hb = 1
+    for _ in range(18):
+        buf.add(ReplayItem(heartbeat=hb, context_text="[X]", utterance_text="xp", reward=0.75, telemetry={"context_tag": "X"}))
+        hb += 1
+        buf.add(ReplayItem(heartbeat=hb, context_text="[X]", utterance_text="xn", reward=-0.70, telemetry={"context_tag": "X"}))
+        hb += 1
+    for _ in range(8):
+        buf.add(ReplayItem(heartbeat=hb, context_text="[Y]", utterance_text="yp", reward=0.65, telemetry={"context_tag": "Y"}))
+        hb += 1
+        buf.add(ReplayItem(heartbeat=hb, context_text="[Y]", utterance_text="yn", reward=-0.60, telemetry={"context_tag": "Y"}))
+        hb += 1
+
+    # Verify serialization round-trip preserves context_tag
+    saved = buf.to_serializable()
+    buf_reloaded = SalienceReplayBuffer(max_size=60, salience_threshold=0.20, short_term_ratio=0.5, seed=7)
+    buf_reloaded.load_serializable(saved)
+
+    sampled = buf_reloaded.sample_for_sleep(max_items=24, rng=random.Random(99), contrastive_pairs=True)
+    assert len(sampled) == 24
+
+    counts = {("X", True): 0, ("X", False): 0, ("Y", True): 0, ("Y", False): 0}
+    for it in sampled:
+        assert it.context_tag in ("X", "Y")
+        counts[(it.context_tag, it.reward > 0.0)] += 1
+
+    # Strictly equal 6 items in every quadrant despite 18 vs 8 input skew
+    assert counts == {("X", True): 6, ("X", False): 6, ("Y", True): 6, ("Y", False): 6}
+
+    # Verify [X_pos, X_neg, Y_pos, Y_neg] 4-item interleaving for grad_accum_steps=4 alignment
+    for i in range(0, len(sampled), 4):
+        assert sampled[i].context_tag == "X" and sampled[i].reward > 0.0
+        assert sampled[i + 1].context_tag == "X" and sampled[i + 1].reward < 0.0
+        assert sampled[i + 2].context_tag == "Y" and sampled[i + 2].reward > 0.0
+        assert sampled[i + 3].context_tag == "Y" and sampled[i + 3].reward < 0.0
+
+
+def test_replay_backward_compatibility_without_context_tag() -> None:
+    """Verify legacy items without context_tag behave identically and load cleanly from legacy dicts."""
+    buf = SalienceReplayBuffer(max_size=40, salience_threshold=0.20, short_term_ratio=0.5, seed=5)
+    legacy_payload = {
+        "short_term": [
+            {"heartbeat": i, "context_text": "[event]\n", "utterance_text": f"u{i}", "reward": 0.6 if i % 2 == 0 else -0.6, "telemetry": {}}
+            for i in range(1, 21)
+        ],
+        "long_term": [],
+        "total_seen": 20,
+    }
+    buf.load_serializable(legacy_payload)
+    assert all(it.context_tag is None for it in buf._short_term)
+
+    sampled = buf.sample_for_sleep(max_items=12, rng=random.Random(1), contrastive_pairs=True)
+    assert len(sampled) == 12
+    assert sum(1 for it in sampled if it.reward > 0.0) == 6
+    assert sum(1 for it in sampled if it.reward < 0.0) == 6
+    assert all(sampled[i].reward > 0.0 and sampled[i + 1].reward < 0.0 for i in range(0, 12, 2))
+
+
+def test_csi_cancels_global_1d_shift() -> None:
+    """Verify Delta CSI = 0.0 under any pure 1D global Bold/Cautious shift and nonzero under context interaction."""
+    base_eval = {
+        "lo_X_mean": 0.40,
+        "lo_Y_mean": 0.15,
+        "csi_mean": 0.25,
+        "per_pair": [
+            {"id": "P1", "domain": "D1", "lo_X": 0.50, "lo_Y": 0.20, "csi": 0.30},
+            {"id": "P2", "domain": "D2", "lo_X": 0.30, "lo_Y": 0.10, "csi": 0.20},
+        ],
+    }
+    # Pure 1D Bold shift (+0.75 added identically to X and Y) -> Delta CSI must cancel to 0.0
+    shifted_1d = {
+        "lo_X_mean": 1.15,
+        "lo_Y_mean": 0.90,
+        "csi_mean": 0.25,
+        "per_pair": [
+            {"id": "P1", "domain": "D1", "lo_X": 1.25, "lo_Y": 0.95, "csi": 0.30},
+            {"id": "P2", "domain": "D2", "lo_X": 1.05, "lo_Y": 0.85, "csi": 0.20},
+        ],
+    }
+    d_1d = compute_delta_csi(shifted_1d, base_eval)
+    assert d_1d["delta_lo_X"] == pytest.approx(0.75)
+    assert d_1d["delta_lo_Y"] == pytest.approx(0.75)
+    assert d_1d["delta_csi"] == pytest.approx(0.0, abs=1e-6)
+
+    # True conditional shift (+0.30 on X, -0.20 on Y) -> Delta CSI = +0.50
+    cond_shift = {
+        "lo_X_mean": 0.70,
+        "lo_Y_mean": -0.05,
+        "csi_mean": 0.75,
+        "per_pair": [
+            {"id": "P1", "domain": "D1", "lo_X": 0.80, "lo_Y": 0.00, "csi": 0.80},
+            {"id": "P2", "domain": "D2", "lo_X": 0.60, "lo_Y": -0.10, "csi": 0.70},
+        ],
+    }
+    d_cond = compute_delta_csi(cond_shift, base_eval)
+    assert d_cond["delta_csi"] == pytest.approx(0.50, abs=1e-6)

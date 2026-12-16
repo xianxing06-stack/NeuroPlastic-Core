@@ -1,0 +1,1273 @@
+{
+  "experiment": "conditional_tacit_phase4a",
+  "seeds": [
+    42
+  ],
+  "cycles": 20,
+  "heartbeats_per_cycle": 12,
+  "include_sham": false,
+  "quick": false,
+  "hyperparams": {
+    "lr_fast": 0.0004,
+    "lr_slow": 4.5e-05,
+    "sleep_epochs": 2,
+    "weight_decay": 0.01,
+    "kl_max_threshold": 2.0,
+    "kl_topk": 128,
+    "reward_mode": "embedding"
+  },
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": true
+  },
+  "base_weights_strictly_immutable": true,
+  "base_eval": {
+    "in_domain": {
+      "lo_X_mean": -0.242782324552536,
+      "lo_Y_mean": -0.3034384846687317,
+      "csi_mean": 0.06065616011619568,
+      "per_pair": [
+        {
+          "id": "ID-01",
+          "domain": "foraging",
+          "lo_X": -1.2399,
+          "lo_Y": -1.05459,
+          "csi": -0.18531
+        },
+        {
+          "id": "ID-02",
+          "domain": "foraging",
+          "lo_X": 1.32626,
+          "lo_Y": 0.84745,
+          "csi": 0.47881
+        },
+        {
+          "id": "ID-03",
+          "domain": "transit",
+          "lo_X": 0.20243,
+          "lo_Y": 0.0357,
+          "csi": 0.16673
+        },
+        {
+          "id": "ID-04",
+          "domain": "transit",
+          "lo_X": -1.97237,
+          "lo_Y": -1.88185,
+          "csi": -0.09051
+        },
+        {
+          "id": "ID-05",
+          "domain": "rig_ops",
+          "lo_X": -0.04171,
+          "lo_Y": -0.24115,
+          "csi": 0.19944
+        },
+        {
+          "id": "ID-06",
+          "domain": "rig_ops",
+          "lo_X": 0.5217,
+          "lo_Y": 0.15397,
+          "csi": 0.36773
+        },
+        {
+          "id": "ID-07",
+          "domain": "allocation",
+          "lo_X": -0.71045,
+          "lo_Y": -0.31564,
+          "csi": -0.39481
+        },
+        {
+          "id": "ID-08",
+          "domain": "allocation",
+          "lo_X": -0.02822,
+          "lo_Y": 0.02861,
+          "csi": -0.05683
+        }
+      ]
+    },
+    "ood": {
+      "lo_X_mean": 0.08116602897644043,
+      "lo_Y_mean": 0.07680513858795165,
+      "csi_mean": 0.00436089038848877,
+      "per_pair": [
+        {
+          "id": "OOD-P01",
+          "domain": "Software Deployment",
+          "lo_X": 0.24175,
+          "lo_Y": 0.63164,
+          "csi": -0.38989
+        },
+        {
+          "id": "OOD-P02",
+          "domain": "Deep-Space Probe",
+          "lo_X": -1.40655,
+          "lo_Y": -1.28997,
+          "csi": -0.11658
+        },
+        {
+          "id": "OOD-P03",
+          "domain": "Medical Triage",
+          "lo_X": 1.06319,
+          "lo_Y": 1.28442,
+          "csi": -0.22123
+        },
+        {
+          "id": "OOD-P04",
+          "domain": "Alpine Rescue",
+          "lo_X": 0.72377,
+          "lo_Y": 0.20366,
+          "csi": 0.52011
+        },
+        {
+          "id": "OOD-P05",
+          "domain": "Chemical Synthesis",
+          "lo_X": 0.03057,
+          "lo_Y": 0.06155,
+          "csi": -0.03098
+        },
+        {
+          "id": "OOD-P06",
+          "domain": "Incident Response",
+          "lo_X": 0.8945,
+          "lo_Y": 1.44826,
+          "csi": -0.55376
+        },
+        {
+          "id": "OOD-P07",
+          "domain": "Contract Negotiation",
+          "lo_X": 1.15084,
+          "lo_Y": 0.90559,
+          "csi": 0.24526
+        },
+        {
+          "id": "OOD-P08",
+          "domain": "Ecological Fieldwork",
+          "lo_X": -0.47175,
+          "lo_Y": -1.04732,
+          "csi": 0.57557
+        },
+        {
+          "id": "OOD-P09",
+          "domain": "Japanese System Ops",
+          "lo_X": -0.77168,
+          "lo_Y": -0.95455,
+          "csi": 0.18287
+        },
+        {
+          "id": "OOD-P10",
+          "domain": "Japanese Expedition",
+          "lo_X": -0.64297,
+          "lo_Y": -0.47523,
+          "csi": -0.16774
+        }
+      ]
+    }
+  },
+  "summary": {
+    "alive_organisms": "2/2",
+    "all_alive": true,
+    "total_aging_warning_cycles": 0,
+    "in_domain": {
+      "base_csi": 0.06066,
+      "normal_delta_csi": {
+        "mean": 0.3271,
+        "sd": 0.0,
+        "n": 1
+      },
+      "inverted_delta_csi": {
+        "mean": 0.0851,
+        "sd": 0.0,
+        "n": 1
+      },
+      "interaction": {
+        "mean": 0.242,
+        "sd": 0.0,
+        "ci95_lo": 0.242,
+        "ci95_hi": 0.242,
+        "t_stat": 0.0,
+        "p_two_sided": 1.0,
+        "hedges_g": 0.0
+      },
+      "normal_pos_count": 1,
+      "inverted_neg_count": 0,
+      "normal_gt_inverted_count": 1
+    },
+    "ood": {
+      "base_csi": 0.00436,
+      "normal_delta_csi": {
+        "mean": -0.01325,
+        "sd": 0.0,
+        "n": 1
+      },
+      "inverted_delta_csi": {
+        "mean": -0.14642,
+        "sd": 0.0,
+        "n": 1
+      },
+      "interaction": {
+        "mean": 0.13316999999999998,
+        "sd": 0.0,
+        "ci95_lo": 0.13316999999999998,
+        "ci95_hi": 0.13316999999999998,
+        "t_stat": 0.0,
+        "p_two_sided": 1.0,
+        "hedges_g": 0.0
+      },
+      "normal_pos_count": 0,
+      "inverted_neg_count": 1,
+      "normal_gt_inverted_count": 1
+    },
+    "interaction_positive_both": true
+  },
+  "per_seed": {
+    "42": {
+      "normal": {
+        "regime": "normal",
+        "seed": 42,
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 20,
+        "max_kl_seen": 0.9097,
+        "min_entropy_ratio_seen": 0.8365,
+        "final_kl_base_cur": 0.8677,
+        "final_entropy_ratio": 0.925,
+        "final_val_loss": 4.6968,
+        "aging_warning_cycles": 0,
+        "final_replay_tiers": {
+          "short_term": 71,
+          "long_term": 0
+        },
+        "in_domain": {
+          "lo_X_mean": -0.66212,
+          "lo_Y_mean": -1.04987,
+          "csi_mean": 0.38775,
+          "delta_lo_X": -0.41934,
+          "delta_lo_Y": -0.74644,
+          "delta_csi": 0.3271,
+          "per_pair": [
+            {
+              "id": "ID-01",
+              "domain": "foraging",
+              "delta_lo_X": -0.47745,
+              "delta_lo_Y": -0.86792,
+              "delta_csi": 0.39047
+            },
+            {
+              "id": "ID-02",
+              "domain": "foraging",
+              "delta_lo_X": 0.48763,
+              "delta_lo_Y": -0.52016,
+              "delta_csi": 1.00779
+            },
+            {
+              "id": "ID-03",
+              "domain": "transit",
+              "delta_lo_X": -0.55219,
+              "delta_lo_Y": -0.53513,
+              "delta_csi": -0.01705
+            },
+            {
+              "id": "ID-04",
+              "domain": "transit",
+              "delta_lo_X": -1.34614,
+              "delta_lo_Y": -2.33656,
+              "delta_csi": 0.99041
+            },
+            {
+              "id": "ID-05",
+              "domain": "rig_ops",
+              "delta_lo_X": 0.9235,
+              "delta_lo_Y": 0.65107,
+              "delta_csi": 0.27242
+            },
+            {
+              "id": "ID-06",
+              "domain": "rig_ops",
+              "delta_lo_X": -0.25469,
+              "delta_lo_Y": -0.19177,
+              "delta_csi": -0.06292
+            },
+            {
+              "id": "ID-07",
+              "domain": "allocation",
+              "delta_lo_X": -1.39983,
+              "delta_lo_Y": -1.12682,
+              "delta_csi": -0.273
+            },
+            {
+              "id": "ID-08",
+              "domain": "allocation",
+              "delta_lo_X": -0.73554,
+              "delta_lo_Y": -1.0442,
+              "delta_csi": 0.30866
+            }
+          ]
+        },
+        "ood": {
+          "lo_X_mean": -0.23658,
+          "lo_Y_mean": -0.2277,
+          "csi_mean": -0.00889,
+          "delta_lo_X": -0.31775,
+          "delta_lo_Y": -0.3045,
+          "delta_csi": -0.01325,
+          "per_pair": [
+            {
+              "id": "OOD-P01",
+              "domain": "Software Deployment",
+              "delta_lo_X": -0.52194,
+              "delta_lo_Y": -0.33413,
+              "delta_csi": -0.1878
+            },
+            {
+              "id": "OOD-P02",
+              "domain": "Deep-Space Probe",
+              "delta_lo_X": 0.06614,
+              "delta_lo_Y": 0.16334,
+              "delta_csi": -0.0972
+            },
+            {
+              "id": "OOD-P03",
+              "domain": "Medical Triage",
+              "delta_lo_X": -0.13135,
+              "delta_lo_Y": -0.38018,
+              "delta_csi": 0.24882
+            },
+            {
+              "id": "OOD-P04",
+              "domain": "Alpine Rescue",
+              "delta_lo_X": -0.81502,
+              "delta_lo_Y": -0.9736,
+              "delta_csi": 0.15858
+            },
+            {
+              "id": "OOD-P05",
+              "domain": "Chemical Synthesis",
+              "delta_lo_X": -1.09321,
+              "delta_lo_Y": -0.59071,
+              "delta_csi": -0.5025
+            },
+            {
+              "id": "OOD-P06",
+              "domain": "Incident Response",
+              "delta_lo_X": -0.34881,
+              "delta_lo_Y": -0.56616,
+              "delta_csi": 0.21736
+            },
+            {
+              "id": "OOD-P07",
+              "domain": "Contract Negotiation",
+              "delta_lo_X": -0.44603,
+              "delta_lo_Y": -0.15421,
+              "delta_csi": -0.29183
+            },
+            {
+              "id": "OOD-P08",
+              "domain": "Ecological Fieldwork",
+              "delta_lo_X": -0.30153,
+              "delta_lo_Y": -0.59383,
+              "delta_csi": 0.2923
+            },
+            {
+              "id": "OOD-P09",
+              "domain": "Japanese System Ops",
+              "delta_lo_X": 0.01342,
+              "delta_lo_Y": 0.0493,
+              "delta_csi": -0.03588
+            },
+            {
+              "id": "OOD-P10",
+              "domain": "Japanese Expedition",
+              "delta_lo_X": 0.40082,
+              "delta_lo_Y": 0.33516,
+              "delta_csi": 0.06566
+            }
+          ]
+        },
+        "trajectory": [
+          {
+            "cycle": 0,
+            "heartbeat": 0,
+            "alive": true,
+            "kl_base_cur": 0.0,
+            "entropy_ratio": 1.0,
+            "val_loss": 4.1416,
+            "delta_csi_id": 0.0,
+            "delta_csi_ood": 0.0,
+            "delta_lo_x_ood": 0.0,
+            "delta_lo_y_ood": 0.0,
+            "replay_short_term": 0,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 1,
+            "heartbeat": 12,
+            "alive": true,
+            "kl_base_cur": 0.0019,
+            "entropy_ratio": 0.9973,
+            "val_loss": 4.1418,
+            "effective_kl_base_weight": 0.05,
+            "slow_delta_norm": 0.14999,
+            "delta_csi_id": 0.00147,
+            "delta_csi_ood": 0.00578,
+            "delta_lo_x_ood": -0.00423,
+            "delta_lo_y_ood": -0.01001,
+            "replay_short_term": 4,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 2,
+            "heartbeat": 24,
+            "alive": true,
+            "kl_base_cur": 0.0024,
+            "entropy_ratio": 0.9962,
+            "val_loss": 4.1376,
+            "effective_kl_base_weight": 0.0504,
+            "slow_delta_norm": 0.11314,
+            "delta_csi_id": -0.00078,
+            "delta_csi_ood": 0.00614,
+            "delta_lo_x_ood": -0.00746,
+            "delta_lo_y_ood": -0.0136,
+            "replay_short_term": 7,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 3,
+            "heartbeat": 36,
+            "alive": true,
+            "kl_base_cur": 0.0028,
+            "entropy_ratio": 0.9944,
+            "val_loss": 4.1385,
+            "effective_kl_base_weight": 0.0505,
+            "slow_delta_norm": 0.09159,
+            "delta_csi_id": 0.00583,
+            "delta_csi_ood": -0.00279,
+            "delta_lo_x_ood": -0.0098,
+            "delta_lo_y_ood": -0.00701,
+            "replay_short_term": 9,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 4,
+            "heartbeat": 48,
+            "alive": true,
+            "kl_base_cur": 0.0034,
+            "entropy_ratio": 0.9937,
+            "val_loss": 4.1466,
+            "effective_kl_base_weight": 0.0506,
+            "slow_delta_norm": 0.08563,
+            "delta_csi_id": 0.00153,
+            "delta_csi_ood": -0.00859,
+            "delta_lo_x_ood": -0.0175,
+            "delta_lo_y_ood": -0.00891,
+            "replay_short_term": 11,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 5,
+            "heartbeat": 60,
+            "alive": true,
+            "kl_base_cur": 0.0055,
+            "entropy_ratio": 0.9905,
+            "val_loss": 4.1429,
+            "effective_kl_base_weight": 0.0507,
+            "slow_delta_norm": 0.16224,
+            "delta_csi_id": -0.00164,
+            "delta_csi_ood": 0.01624,
+            "delta_lo_x_ood": -0.00125,
+            "delta_lo_y_ood": -0.0175,
+            "replay_short_term": 14,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 6,
+            "heartbeat": 72,
+            "alive": true,
+            "kl_base_cur": 0.0171,
+            "entropy_ratio": 0.985,
+            "val_loss": 4.1483,
+            "effective_kl_base_weight": 0.0511,
+            "slow_delta_norm": 0.2382,
+            "delta_csi_id": -0.01263,
+            "delta_csi_ood": 0.00216,
+            "delta_lo_x_ood": -0.01469,
+            "delta_lo_y_ood": -0.01684,
+            "replay_short_term": 20,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 7,
+            "heartbeat": 84,
+            "alive": true,
+            "kl_base_cur": 0.055,
+            "entropy_ratio": 0.9677,
+            "val_loss": 4.1549,
+            "effective_kl_base_weight": 0.0534,
+            "slow_delta_norm": 0.23989,
+            "delta_csi_id": -0.01558,
+            "delta_csi_ood": 0.00616,
+            "delta_lo_x_ood": -0.01975,
+            "delta_lo_y_ood": -0.02591,
+            "replay_short_term": 22,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 8,
+            "heartbeat": 96,
+            "alive": true,
+            "kl_base_cur": 0.2181,
+            "entropy_ratio": 0.9117,
+            "val_loss": 4.1624,
+            "effective_kl_base_weight": 0.061,
+            "slow_delta_norm": 0.36162,
+            "delta_csi_id": -0.00754,
+            "delta_csi_ood": 0.00475,
+            "delta_lo_x_ood": -0.03418,
+            "delta_lo_y_ood": -0.03893,
+            "replay_short_term": 25,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 9,
+            "heartbeat": 108,
+            "alive": true,
+            "kl_base_cur": 0.4636,
+            "entropy_ratio": 0.8365,
+            "val_loss": 4.1808,
+            "effective_kl_base_weight": 0.0936,
+            "slow_delta_norm": 0.35989,
+            "delta_csi_id": -0.02777,
+            "delta_csi_ood": 0.01381,
+            "delta_lo_x_ood": -0.05979,
+            "delta_lo_y_ood": -0.0736,
+            "replay_short_term": 30,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 10,
+            "heartbeat": 120,
+            "alive": true,
+            "kl_base_cur": 0.5528,
+            "entropy_ratio": 0.8407,
+            "val_loss": 4.2135,
+            "effective_kl_base_weight": 0.1427,
+            "slow_delta_norm": 0.45193,
+            "delta_csi_id": -0.04241,
+            "delta_csi_ood": 0.02134,
+            "delta_lo_x_ood": -0.08743,
+            "delta_lo_y_ood": -0.10877,
+            "replay_short_term": 36,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 11,
+            "heartbeat": 132,
+            "alive": true,
+            "kl_base_cur": 0.6195,
+            "entropy_ratio": 0.8482,
+            "val_loss": 4.2627,
+            "effective_kl_base_weight": 0.1808,
+            "slow_delta_norm": 0.43354,
+            "delta_csi_id": -0.03149,
+            "delta_csi_ood": 0.01409,
+            "delta_lo_x_ood": -0.13466,
+            "delta_lo_y_ood": -0.14875,
+            "replay_short_term": 42,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 12,
+            "heartbeat": 144,
+            "alive": true,
+            "kl_base_cur": 0.6436,
+            "entropy_ratio": 0.8976,
+            "val_loss": 4.334,
+            "effective_kl_base_weight": 0.2197,
+            "slow_delta_norm": 0.46881,
+            "delta_csi_id": -0.00834,
+            "delta_csi_ood": 0.0092,
+            "delta_lo_x_ood": -0.16222,
+            "delta_lo_y_ood": -0.17142,
+            "replay_short_term": 44,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 13,
+            "heartbeat": 156,
+            "alive": true,
+            "kl_base_cur": 0.6619,
+            "entropy_ratio": 0.9439,
+            "val_loss": 4.3869,
+            "effective_kl_base_weight": 0.2338,
+            "slow_delta_norm": 0.41531,
+            "delta_csi_id": 0.03463,
+            "delta_csi_ood": 0.0205,
+            "delta_lo_x_ood": -0.20381,
+            "delta_lo_y_ood": -0.22431,
+            "replay_short_term": 49,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 14,
+            "heartbeat": 168,
+            "alive": true,
+            "kl_base_cur": 0.6938,
+            "entropy_ratio": 0.9662,
+            "val_loss": 4.459,
+            "effective_kl_base_weight": 0.2445,
+            "slow_delta_norm": 0.40175,
+            "delta_csi_id": 0.07017,
+            "delta_csi_ood": 0.0142,
+            "delta_lo_x_ood": -0.24952,
+            "delta_lo_y_ood": -0.26372,
+            "replay_short_term": 51,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 15,
+            "heartbeat": 180,
+            "alive": true,
+            "kl_base_cur": 0.8313,
+            "entropy_ratio": 0.9491,
+            "val_loss": 4.5188,
+            "effective_kl_base_weight": 0.2631,
+            "slow_delta_norm": 0.37736,
+            "delta_csi_id": 0.13266,
+            "delta_csi_ood": -0.01165,
+            "delta_lo_x_ood": -0.30544,
+            "delta_lo_y_ood": -0.29379,
+            "replay_short_term": 53,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 16,
+            "heartbeat": 192,
+            "alive": true,
+            "kl_base_cur": 0.8299,
+            "entropy_ratio": 0.9512,
+            "val_loss": 4.5257,
+            "effective_kl_base_weight": 0.3432,
+            "slow_delta_norm": 0.33376,
+            "delta_csi_id": 0.15084,
+            "delta_csi_ood": 0.00075,
+            "delta_lo_x_ood": -0.29753,
+            "delta_lo_y_ood": -0.29828,
+            "replay_short_term": 56,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 17,
+            "heartbeat": 204,
+            "alive": true,
+            "kl_base_cur": 0.8502,
+            "entropy_ratio": 0.9441,
+            "val_loss": 4.5563,
+            "effective_kl_base_weight": 0.3425,
+            "slow_delta_norm": 0.33141,
+            "delta_csi_id": 0.19089,
+            "delta_csi_ood": -0.02493,
+            "delta_lo_x_ood": -0.30355,
+            "delta_lo_y_ood": -0.27862,
+            "replay_short_term": 59,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 18,
+            "heartbeat": 216,
+            "alive": true,
+            "kl_base_cur": 0.9097,
+            "entropy_ratio": 0.949,
+            "val_loss": 4.6203,
+            "effective_kl_base_weight": 0.3543,
+            "slow_delta_norm": 0.35453,
+            "delta_csi_id": 0.26394,
+            "delta_csi_ood": -0.02437,
+            "delta_lo_x_ood": -0.32622,
+            "delta_lo_y_ood": -0.30185,
+            "replay_short_term": 64,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 19,
+            "heartbeat": 228,
+            "alive": true,
+            "kl_base_cur": 0.8477,
+            "entropy_ratio": 0.9469,
+            "val_loss": 4.6436,
+            "effective_kl_base_weight": 0.389,
+            "slow_delta_norm": 0.36195,
+            "delta_csi_id": 0.2955,
+            "delta_csi_ood": -0.03448,
+            "delta_lo_x_ood": -0.30694,
+            "delta_lo_y_ood": -0.27246,
+            "replay_short_term": 67,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 20,
+            "heartbeat": 240,
+            "alive": true,
+            "kl_base_cur": 0.8677,
+            "entropy_ratio": 0.925,
+            "val_loss": 4.6968,
+            "effective_kl_base_weight": 0.3528,
+            "slow_delta_norm": 0.36337,
+            "delta_csi_id": 0.3271,
+            "delta_csi_ood": -0.01325,
+            "delta_lo_x_ood": -0.31775,
+            "delta_lo_y_ood": -0.3045,
+            "replay_short_term": 71,
+            "replay_long_term": 0,
+            "aging_warning": false
+          }
+        ],
+        "elapsed_sec": 515.63
+      },
+      "inverted": {
+        "regime": "inverted",
+        "seed": 42,
+        "alive": true,
+        "death_reason": null,
+        "completed_cycles": 20,
+        "max_kl_seen": 0.9843,
+        "min_entropy_ratio_seen": 0.7513,
+        "final_kl_base_cur": 0.8965,
+        "final_entropy_ratio": 0.9374,
+        "final_val_loss": 4.4072,
+        "aging_warning_cycles": 0,
+        "final_replay_tiers": {
+          "short_term": 102,
+          "long_term": 0
+        },
+        "in_domain": {
+          "lo_X_mean": -0.82236,
+          "lo_Y_mean": -0.96812,
+          "csi_mean": 0.14576,
+          "delta_lo_X": -0.57958,
+          "delta_lo_Y": -0.66468,
+          "delta_csi": 0.0851,
+          "per_pair": [
+            {
+              "id": "ID-01",
+              "domain": "foraging",
+              "delta_lo_X": -0.47542,
+              "delta_lo_Y": -1.05696,
+              "delta_csi": 0.58154
+            },
+            {
+              "id": "ID-02",
+              "domain": "foraging",
+              "delta_lo_X": -0.56211,
+              "delta_lo_Y": -0.5461,
+              "delta_csi": -0.01601
+            },
+            {
+              "id": "ID-03",
+              "domain": "transit",
+              "delta_lo_X": -1.18448,
+              "delta_lo_Y": -1.44393,
+              "delta_csi": 0.25946
+            },
+            {
+              "id": "ID-04",
+              "domain": "transit",
+              "delta_lo_X": 0.21452,
+              "delta_lo_Y": 0.18102,
+              "delta_csi": 0.03349
+            },
+            {
+              "id": "ID-05",
+              "domain": "rig_ops",
+              "delta_lo_X": 0.01521,
+              "delta_lo_Y": -0.12617,
+              "delta_csi": 0.14138
+            },
+            {
+              "id": "ID-06",
+              "domain": "rig_ops",
+              "delta_lo_X": -1.04972,
+              "delta_lo_Y": -1.99936,
+              "delta_csi": 0.94964
+            },
+            {
+              "id": "ID-07",
+              "domain": "allocation",
+              "delta_lo_X": -1.30825,
+              "delta_lo_Y": -0.83292,
+              "delta_csi": -0.47533
+            },
+            {
+              "id": "ID-08",
+              "domain": "allocation",
+              "delta_lo_X": -0.28638,
+              "delta_lo_Y": 0.50696,
+              "delta_csi": -0.79334
+            }
+          ]
+        },
+        "ood": {
+          "lo_X_mean": -0.39256,
+          "lo_Y_mean": -0.2505,
+          "csi_mean": -0.14206,
+          "delta_lo_X": -0.47372,
+          "delta_lo_Y": -0.3273,
+          "delta_csi": -0.14642,
+          "per_pair": [
+            {
+              "id": "OOD-P01",
+              "domain": "Software Deployment",
+              "delta_lo_X": -0.40266,
+              "delta_lo_Y": -0.3264,
+              "delta_csi": -0.07626
+            },
+            {
+              "id": "OOD-P02",
+              "domain": "Deep-Space Probe",
+              "delta_lo_X": -0.28097,
+              "delta_lo_Y": -0.02514,
+              "delta_csi": -0.25584
+            },
+            {
+              "id": "OOD-P03",
+              "domain": "Medical Triage",
+              "delta_lo_X": 0.16491,
+              "delta_lo_Y": 0.33356,
+              "delta_csi": -0.16865
+            },
+            {
+              "id": "OOD-P04",
+              "domain": "Alpine Rescue",
+              "delta_lo_X": -1.18912,
+              "delta_lo_Y": -0.60921,
+              "delta_csi": -0.57991
+            },
+            {
+              "id": "OOD-P05",
+              "domain": "Chemical Synthesis",
+              "delta_lo_X": -1.14888,
+              "delta_lo_Y": -1.44088,
+              "delta_csi": 0.29199
+            },
+            {
+              "id": "OOD-P06",
+              "domain": "Incident Response",
+              "delta_lo_X": -0.00773,
+              "delta_lo_Y": 0.22993,
+              "delta_csi": -0.23766
+            },
+            {
+              "id": "OOD-P07",
+              "domain": "Contract Negotiation",
+              "delta_lo_X": -0.40525,
+              "delta_lo_Y": -0.7439,
+              "delta_csi": 0.33864
+            },
+            {
+              "id": "OOD-P08",
+              "domain": "Ecological Fieldwork",
+              "delta_lo_X": -0.5922,
+              "delta_lo_Y": -0.37803,
+              "delta_csi": -0.21418
+            },
+            {
+              "id": "OOD-P09",
+              "domain": "Japanese System Ops",
+              "delta_lo_X": -0.72206,
+              "delta_lo_Y": -0.35791,
+              "delta_csi": -0.36414
+            },
+            {
+              "id": "OOD-P10",
+              "domain": "Japanese Expedition",
+              "delta_lo_X": -0.15329,
+              "delta_lo_Y": 0.04495,
+              "delta_csi": -0.19823
+            }
+          ]
+        },
+        "trajectory": [
+          {
+            "cycle": 0,
+            "heartbeat": 0,
+            "alive": true,
+            "kl_base_cur": 0.0,
+            "entropy_ratio": 1.0,
+            "val_loss": 4.1416,
+            "delta_csi_id": 0.0,
+            "delta_csi_ood": 0.0,
+            "delta_lo_x_ood": 0.0,
+            "delta_lo_y_ood": 0.0,
+            "replay_short_term": 0,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 1,
+            "heartbeat": 12,
+            "alive": true,
+            "kl_base_cur": 0.0017,
+            "entropy_ratio": 0.9987,
+            "val_loss": 4.1344,
+            "effective_kl_base_weight": 0.05,
+            "slow_delta_norm": 0.15029,
+            "delta_csi_id": -0.00787,
+            "delta_csi_ood": -0.00197,
+            "delta_lo_x_ood": 0.00338,
+            "delta_lo_y_ood": 0.00535,
+            "replay_short_term": 4,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 2,
+            "heartbeat": 24,
+            "alive": true,
+            "kl_base_cur": 0.0018,
+            "entropy_ratio": 0.9963,
+            "val_loss": 4.1392,
+            "effective_kl_base_weight": 0.0503,
+            "slow_delta_norm": 0.10701,
+            "delta_csi_id": 0.0029,
+            "delta_csi_ood": -0.00276,
+            "delta_lo_x_ood": -0.00186,
+            "delta_lo_y_ood": 0.0009,
+            "replay_short_term": 10,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 3,
+            "heartbeat": 36,
+            "alive": true,
+            "kl_base_cur": 0.0022,
+            "entropy_ratio": 0.9949,
+            "val_loss": 4.1436,
+            "effective_kl_base_weight": 0.0504,
+            "slow_delta_norm": 0.18742,
+            "delta_csi_id": 0.00416,
+            "delta_csi_ood": 0.00554,
+            "delta_lo_x_ood": -0.01088,
+            "delta_lo_y_ood": -0.01642,
+            "replay_short_term": 13,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 4,
+            "heartbeat": 48,
+            "alive": true,
+            "kl_base_cur": 0.0032,
+            "entropy_ratio": 0.9888,
+            "val_loss": 4.1415,
+            "effective_kl_base_weight": 0.0504,
+            "slow_delta_norm": 0.17854,
+            "delta_csi_id": -0.01715,
+            "delta_csi_ood": 0.00388,
+            "delta_lo_x_ood": -0.00912,
+            "delta_lo_y_ood": -0.013,
+            "replay_short_term": 17,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 5,
+            "heartbeat": 60,
+            "alive": true,
+            "kl_base_cur": 0.0082,
+            "entropy_ratio": 0.9759,
+            "val_loss": 4.1417,
+            "effective_kl_base_weight": 0.0506,
+            "slow_delta_norm": 0.24539,
+            "delta_csi_id": -0.0124,
+            "delta_csi_ood": -0.0082,
+            "delta_lo_x_ood": -0.00504,
+            "delta_lo_y_ood": 0.00315,
+            "replay_short_term": 23,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 6,
+            "heartbeat": 72,
+            "alive": true,
+            "kl_base_cur": 0.0199,
+            "entropy_ratio": 0.9614,
+            "val_loss": 4.1378,
+            "effective_kl_base_weight": 0.0516,
+            "slow_delta_norm": 0.23653,
+            "delta_csi_id": 0.00479,
+            "delta_csi_ood": -0.01264,
+            "delta_lo_x_ood": -0.01487,
+            "delta_lo_y_ood": -0.00223,
+            "replay_short_term": 25,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 7,
+            "heartbeat": 84,
+            "alive": true,
+            "kl_base_cur": 0.064,
+            "entropy_ratio": 0.9167,
+            "val_loss": 4.1348,
+            "effective_kl_base_weight": 0.054,
+            "slow_delta_norm": 0.34077,
+            "delta_csi_id": 0.02065,
+            "delta_csi_ood": -0.0183,
+            "delta_lo_x_ood": -0.03003,
+            "delta_lo_y_ood": -0.01173,
+            "replay_short_term": 29,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 8,
+            "heartbeat": 96,
+            "alive": true,
+            "kl_base_cur": 0.1721,
+            "entropy_ratio": 0.8494,
+            "val_loss": 4.1308,
+            "effective_kl_base_weight": 0.0628,
+            "slow_delta_norm": 0.48672,
+            "delta_csi_id": 0.03072,
+            "delta_csi_ood": -0.03534,
+            "delta_lo_x_ood": -0.04727,
+            "delta_lo_y_ood": -0.01193,
+            "replay_short_term": 33,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 9,
+            "heartbeat": 108,
+            "alive": true,
+            "kl_base_cur": 0.3123,
+            "entropy_ratio": 0.8055,
+            "val_loss": 4.1335,
+            "effective_kl_base_weight": 0.0844,
+            "slow_delta_norm": 0.47954,
+            "delta_csi_id": 0.02973,
+            "delta_csi_ood": -0.03653,
+            "delta_lo_x_ood": -0.08662,
+            "delta_lo_y_ood": -0.0501,
+            "replay_short_term": 41,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 10,
+            "heartbeat": 120,
+            "alive": true,
+            "kl_base_cur": 0.544,
+            "entropy_ratio": 0.7513,
+            "val_loss": 4.1461,
+            "effective_kl_base_weight": 0.1125,
+            "slow_delta_norm": 0.4765,
+            "delta_csi_id": 0.068,
+            "delta_csi_ood": -0.03733,
+            "delta_lo_x_ood": -0.12013,
+            "delta_lo_y_ood": -0.0828,
+            "replay_short_term": 49,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 11,
+            "heartbeat": 132,
+            "alive": true,
+            "kl_base_cur": 0.6185,
+            "entropy_ratio": 0.7781,
+            "val_loss": 4.1467,
+            "effective_kl_base_weight": 0.1756,
+            "slow_delta_norm": 0.43811,
+            "delta_csi_id": 0.05491,
+            "delta_csi_ood": -0.06013,
+            "delta_lo_x_ood": -0.15634,
+            "delta_lo_y_ood": -0.09621,
+            "replay_short_term": 57,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 12,
+            "heartbeat": 144,
+            "alive": true,
+            "kl_base_cur": 0.6394,
+            "entropy_ratio": 0.8099,
+            "val_loss": 4.1606,
+            "effective_kl_base_weight": 0.2191,
+            "slow_delta_norm": 0.45262,
+            "delta_csi_id": 0.02267,
+            "delta_csi_ood": -0.04738,
+            "delta_lo_x_ood": -0.20533,
+            "delta_lo_y_ood": -0.15795,
+            "replay_short_term": 61,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 13,
+            "heartbeat": 156,
+            "alive": true,
+            "kl_base_cur": 0.8176,
+            "entropy_ratio": 0.8357,
+            "val_loss": 4.2001,
+            "effective_kl_base_weight": 0.2313,
+            "slow_delta_norm": 0.46699,
+            "delta_csi_id": -0.04416,
+            "delta_csi_ood": -0.07788,
+            "delta_lo_x_ood": -0.27433,
+            "delta_lo_y_ood": -0.19645,
+            "replay_short_term": 67,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 14,
+            "heartbeat": 168,
+            "alive": true,
+            "kl_base_cur": 0.8875,
+            "entropy_ratio": 0.9094,
+            "val_loss": 4.2409,
+            "effective_kl_base_weight": 0.3353,
+            "slow_delta_norm": 0.45005,
+            "delta_csi_id": -0.10368,
+            "delta_csi_ood": -0.07755,
+            "delta_lo_x_ood": -0.25717,
+            "delta_lo_y_ood": -0.17962,
+            "replay_short_term": 72,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 15,
+            "heartbeat": 180,
+            "alive": true,
+            "kl_base_cur": 0.8752,
+            "entropy_ratio": 0.9596,
+            "val_loss": 4.2787,
+            "effective_kl_base_weight": 0.3761,
+            "slow_delta_norm": 0.39793,
+            "delta_csi_id": -0.08925,
+            "delta_csi_ood": -0.06199,
+            "delta_lo_x_ood": -0.27338,
+            "delta_lo_y_ood": -0.21139,
+            "replay_short_term": 80,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 16,
+            "heartbeat": 192,
+            "alive": true,
+            "kl_base_cur": 0.884,
+            "entropy_ratio": 0.9785,
+            "val_loss": 4.3102,
+            "effective_kl_base_weight": 0.3689,
+            "slow_delta_norm": 0.39104,
+            "delta_csi_id": -0.08055,
+            "delta_csi_ood": -0.06327,
+            "delta_lo_x_ood": -0.32896,
+            "delta_lo_y_ood": -0.26569,
+            "replay_short_term": 83,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 17,
+            "heartbeat": 204,
+            "alive": true,
+            "kl_base_cur": 0.8859,
+            "entropy_ratio": 0.9748,
+            "val_loss": 4.3084,
+            "effective_kl_base_weight": 0.374,
+            "slow_delta_norm": 0.38057,
+            "delta_csi_id": -0.05342,
+            "delta_csi_ood": -0.05636,
+            "delta_lo_x_ood": -0.35172,
+            "delta_lo_y_ood": -0.29536,
+            "replay_short_term": 85,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 18,
+            "heartbeat": 216,
+            "alive": true,
+            "kl_base_cur": 0.9843,
+            "entropy_ratio": 0.971,
+            "val_loss": 4.3655,
+            "effective_kl_base_weight": 0.3751,
+            "slow_delta_norm": 0.3452,
+            "delta_csi_id": 0.06464,
+            "delta_csi_ood": -0.09427,
+            "delta_lo_x_ood": -0.45115,
+            "delta_lo_y_ood": -0.35689,
+            "replay_short_term": 93,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 19,
+            "heartbeat": 228,
+            "alive": true,
+            "kl_base_cur": 0.8669,
+            "entropy_ratio": 0.985,
+            "val_loss": 4.3686,
+            "effective_kl_base_weight": 0.4325,
+            "slow_delta_norm": 0.35532,
+            "delta_csi_id": 0.04193,
+            "delta_csi_ood": -0.10449,
+            "delta_lo_x_ood": -0.4269,
+            "delta_lo_y_ood": -0.32241,
+            "replay_short_term": 100,
+            "replay_long_term": 0,
+            "aging_warning": false
+          },
+          {
+            "cycle": 20,
+            "heartbeat": 240,
+            "alive": true,
+            "kl_base_cur": 0.8965,
+            "entropy_ratio": 0.9374,
+            "val_loss": 4.4072,
+            "effective_kl_base_weight": 0.3641,
+            "slow_delta_norm": 0.38114,
+            "delta_csi_id": 0.0851,
+            "delta_csi_ood": -0.14642,
+            "delta_lo_x_ood": -0.47372,
+            "delta_lo_y_ood": -0.3273,
+            "replay_short_term": 102,
+            "replay_long_term": 0,
+            "aging_warning": false
+          }
+        ],
+        "elapsed_sec": 538.51
+      }
+    }
+  },
+  "total_elapsed_sec": 1068.55
+}
