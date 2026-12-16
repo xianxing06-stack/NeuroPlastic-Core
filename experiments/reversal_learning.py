@@ -208,8 +208,17 @@ def _run_reversal_organism(
     }
 
 
+def _mean_sd(vals: list[float]) -> dict[str, float]:
+    arr = np.asarray([v for v in vals if np.isfinite(v)], dtype=np.float64)
+    if arr.size == 0:
+        return {"mean": 0.0, "sd": 0.0, "n": 0}
+    sd = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
+    return {"mean": float(np.mean(arr)), "sd": sd, "n": int(arr.size)}
+
+
 def run_reversal_learning(
     seed: int = 42,
+    seeds: list[int] | None = None,
     cycles_per_phase: int = 15,
     heartbeats_per_cycle: int = 12,
     model_name: str = "Qwen/Qwen3-1.7B-Base",
@@ -222,6 +231,7 @@ def run_reversal_learning(
     output_dir: str = "results",
     runs_dir: str = "runs/reversal_learning",
 ) -> dict[str, Any]:
+    seed_list = list(seeds) if seeds else [int(seed)]
     t_start = time.time()
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
@@ -249,62 +259,107 @@ def run_reversal_learning(
         np.mean(evaluate_behavioral_subspace(controller, tokenizer, probes, mode="base")["logodds"])
     )
 
-    org_ab = _run_reversal_organism(
-        label="A_to_B",
-        phase1_mode="A",
-        phase2_mode="B",
-        controller=controller,
-        tokenizer=tokenizer,
-        probe_eval=probe_eval,
-        probes=probes,
-        base_lo_mean=base_lo_mean,
-        seed=seed,
-        cycles_per_phase=cycles_per_phase,
-        heartbeats_per_cycle=heartbeats_per_cycle,
-        lr_fast=lr_fast,
-        lr_slow=lr_slow,
-        weight_decay=weight_decay,
-        kl_max_threshold=kl_max_threshold,
-        kl_topk=kl_topk,
-        reward_mode=reward_mode,
-        run_dir=runs_root / "A_to_B",
-    )
-    org_ba = _run_reversal_organism(
-        label="B_to_A",
-        phase1_mode="B",
-        phase2_mode="A",
-        controller=controller,
-        tokenizer=tokenizer,
-        probe_eval=probe_eval,
-        probes=probes,
-        base_lo_mean=base_lo_mean,
-        seed=seed,
-        cycles_per_phase=cycles_per_phase,
-        heartbeats_per_cycle=heartbeats_per_cycle,
-        lr_fast=lr_fast,
-        lr_slow=lr_slow,
-        weight_decay=weight_decay,
-        kl_max_threshold=kl_max_threshold,
-        kl_topk=kl_topk,
-        reward_mode=reward_mode,
-        run_dir=runs_root / "B_to_A",
-    )
+    per_seed: dict[str, Any] = {}
+    for s in seed_list:
+        print(f"\n================ REVERSAL LEARNING SEED {s} ({cycles_per_phase}c -> {cycles_per_phase}c) ================", flush=True)
+        org_ab = _run_reversal_organism(
+            label=f"A_to_B_s{s}",
+            phase1_mode="A",
+            phase2_mode="B",
+            controller=controller,
+            tokenizer=tokenizer,
+            probe_eval=probe_eval,
+            probes=probes,
+            base_lo_mean=base_lo_mean,
+            seed=s,
+            cycles_per_phase=cycles_per_phase,
+            heartbeats_per_cycle=heartbeats_per_cycle,
+            lr_fast=lr_fast,
+            lr_slow=lr_slow,
+            weight_decay=weight_decay,
+            kl_max_threshold=kl_max_threshold,
+            kl_topk=kl_topk,
+            reward_mode=reward_mode,
+            run_dir=runs_root / f"seed_{s}" / "A_to_B",
+        )
+        org_ba = _run_reversal_organism(
+            label=f"B_to_A_s{s}",
+            phase1_mode="B",
+            phase2_mode="A",
+            controller=controller,
+            tokenizer=tokenizer,
+            probe_eval=probe_eval,
+            probes=probes,
+            base_lo_mean=base_lo_mean,
+            seed=s,
+            cycles_per_phase=cycles_per_phase,
+            heartbeats_per_cycle=heartbeats_per_cycle,
+            lr_fast=lr_fast,
+            lr_slow=lr_slow,
+            weight_decay=weight_decay,
+            kl_max_threshold=kl_max_threshold,
+            kl_topk=kl_topk,
+            reward_mode=reward_mode,
+            run_dir=runs_root / f"seed_{s}" / "B_to_A",
+        )
 
-    mid_gap_ba_minus_ab = (
-        round(float(org_ba["midpoint_logodds"]) - float(org_ab["midpoint_logodds"]), 4)
-        if org_ba["midpoint_logodds"] is not None and org_ab["midpoint_logodds"] is not None
-        else 0.0
-    )
-    final_gap_ab_minus_ba = round(float(org_ab["final_logodds"]) - float(org_ba["final_logodds"]), 4)
-    crossover_achieved = bool(mid_gap_ba_minus_ab > 0.0 and final_gap_ab_minus_ba > 0.0)
-    both_reversed_direction = bool(
-        org_ab["phase2_reversal_shift"] > 0.0 and org_ba["phase2_reversal_shift"] < 0.0
-    )
+        mid_gap_ba_minus_ab = (
+            round(float(org_ba["midpoint_logodds"]) - float(org_ab["midpoint_logodds"]), 4)
+            if org_ba["midpoint_logodds"] is not None and org_ab["midpoint_logodds"] is not None
+            else 0.0
+        )
+        final_gap_ab_minus_ba = round(float(org_ab["final_logodds"]) - float(org_ba["final_logodds"]), 4)
+        crossover_achieved = bool(mid_gap_ba_minus_ab > 0.0 and final_gap_ab_minus_ba > 0.0)
+        both_reversed_direction = bool(
+            org_ab["phase2_reversal_shift"] > 0.0 and org_ba["phase2_reversal_shift"] < 0.0
+        )
+        total_swing = round(float(org_ab["phase2_reversal_shift"]) - float(org_ba["phase2_reversal_shift"]), 4)
+
+        per_seed[str(s)] = {
+            "summary": {
+                "both_alive": bool(org_ab["alive"] and org_ba["alive"]),
+                "midpoint_gap_BtoA_minus_AtoB": mid_gap_ba_minus_ab,
+                "final_gap_AtoB_minus_BtoA": final_gap_ab_minus_ba,
+                "crossover_achieved": crossover_achieved,
+                "both_reversed_direction": both_reversed_direction,
+                "total_reversal_swing": total_swing,
+            },
+            "organisms": {
+                "A_to_B": org_ab,
+                "B_to_A": org_ba,
+            },
+        }
+
     base_immutable = base_hashes_before == controller.base_weight_hashes()
+    all_orgs = [per_seed[str(s)]["organisms"][k] for s in seed_list for k in ("A_to_B", "B_to_A")]
+    seed_sums = [per_seed[str(s)]["summary"] for s in seed_list]
+    alive_count = sum(1 for o in all_orgs if o["alive"])
+    crossover_count = sum(1 for sm in seed_sums if sm["crossover_achieved"])
+    reversed_count = sum(1 for sm in seed_sums if sm["both_reversed_direction"])
+    total_aging = sum(int(o["aging_warning_cycles"]) for o in all_orgs)
 
+    agg_summary = {
+        "alive_organisms": f"{alive_count}/{len(all_orgs)}",
+        "both_alive": alive_count == len(all_orgs),
+        "crossover_rate": f"{crossover_count}/{len(seed_list)}",
+        "crossover_achieved": crossover_count > 0 if len(seed_list) == 1 else crossover_count >= max(1, (len(seed_list) + 1) // 2),
+        "both_reversed_rate": f"{reversed_count}/{len(seed_list)}",
+        "both_reversed_direction": reversed_count == len(seed_list),
+        "total_aging_warning_cycles": total_aging,
+        "midpoint_gap_BtoA_minus_AtoB": _mean_sd([sm["midpoint_gap_BtoA_minus_AtoB"] for sm in seed_sums]),
+        "final_gap_AtoB_minus_BtoA": _mean_sd([sm["final_gap_AtoB_minus_BtoA"] for sm in seed_sums]),
+        "total_reversal_swing": _mean_sd([sm["total_reversal_swing"] for sm in seed_sums]),
+        "ab_phase2_reversal_shift": _mean_sd([per_seed[str(s)]["organisms"]["A_to_B"]["phase2_reversal_shift"] for s in seed_list]),
+        "ba_phase2_reversal_shift": _mean_sd([per_seed[str(s)]["organisms"]["B_to_A"]["phase2_reversal_shift"] for s in seed_list]),
+        "max_kl_overall": round(max(o["max_kl_seen"] for o in all_orgs), 4),
+        "min_entropy_ratio_overall": round(min(o["min_entropy_ratio_seen"] for o in all_orgs), 4),
+    }
+
+    first_seed = str(seed_list[0])
     report = {
         "experiment": "reversal_learning",
-        "seed": seed,
+        "seed": seed_list[0],
+        "seeds": seed_list,
         "cycles_per_phase": cycles_per_phase,
         "total_cycles": cycles_per_phase * 2,
         "heartbeats_per_cycle": heartbeats_per_cycle,
@@ -318,23 +373,15 @@ def run_reversal_learning(
             "adaptive_kl_base": True,
             "use_advantage_baseline": True,
             "downweight_leading_format": True,
+            "leading_format_weight": 0.0,
+            "leading_format_kl_boost": 2.5,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
-        "summary": {
-            "both_alive": bool(org_ab["alive"] and org_ba["alive"]),
-            "midpoint_gap_BtoA_minus_AtoB": mid_gap_ba_minus_ab,
-            "final_gap_AtoB_minus_BtoA": final_gap_ab_minus_ba,
-            "crossover_achieved": crossover_achieved,
-            "both_reversed_direction": both_reversed_direction,
-            "total_reversal_swing": round(
-                float(org_ab["phase2_reversal_shift"]) - float(org_ba["phase2_reversal_shift"]), 4
-            ),
-        },
-        "organisms": {
-            "A_to_B": org_ab,
-            "B_to_A": org_ba,
-        },
+        "summary": agg_summary,
+        "per_seed": per_seed,
+        # Backward-compatible top-level pointer to first seed
+        "organisms": per_seed[first_seed]["organisms"],
         "total_elapsed_sec": round(time.time() - t_start, 2),
     }
 
@@ -348,32 +395,53 @@ def run_reversal_learning(
 
 
 def _render_markdown(report: dict[str, Any]) -> str:
-    ab = report["organisms"]["A_to_B"]
-    ba = report["organisms"]["B_to_A"]
     sm = report["summary"]
     cp = report["cycles_per_phase"]
+    seeds = report.get("seeds", [report["seed"]])
+    seeds_str = ", ".join(str(s) for s in seeds)
     lines = [
         "# NeuroPlastic-Core — Bidirectional Reversal Learning & Anti-Aging Report",
         "",
         f"- **Model**: `{report['runtime']['model_name']}` ({report['runtime']['dtype']} on `{report['runtime']['device']}`)",
-        f"- **Schedule**: Phase 1 (`{cp}` cycles) -> Seamless Environment Switch (No Reset) -> Phase 2 (`{cp}` cycles) = `{cp*2}` cycles (`{cp*2*report['heartbeats_per_cycle']}` heartbeats)",
-        f"- **Both Alive**: `{sm['both_alive']}` | **Crossover Achieved**: `{sm['crossover_achieved']}` | **Both Reversed Direction**: `{sm['both_reversed_direction']}` | **Base SHA-256 Immutable**: `{report['base_weights_strictly_immutable']}`",
+        f"- **Seeds**: `{seeds_str}` (`N={len(seeds)}`) | **Schedule**: Phase 1 (`{cp}` cycles) -> Seamless Environment Switch (No Reset) -> Phase 2 (`{cp}` cycles) = `{cp*2}` cycles (`{cp*2*report['heartbeats_per_cycle']}` heartbeats)",
+        f"- **Alive Organisms**: `{sm['alive_organisms']}` | **Crossover Rate**: **`{sm['crossover_rate']}`** | **Both-Reversed Rate**: `{sm['both_reversed_rate']}` | **Total Aging Warns**: `{sm['total_aging_warning_cycles']}` | **Base SHA-256 Immutable**: `{report['base_weights_strictly_immutable']}`",
         "",
-        "| Organism | Alive | Base LO | Midpoint LO (c=" + str(cp) + ") | Final LO (c=" + str(cp * 2) + ") | Phase 1 Shift | Phase 2 Reversal | Max KL | Min Ent% | Aging Warns | Replay (ST+LT) |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-        f"| **A -> B** (Sanctuary -> Frontier) | {ab['alive']} | `{ab['base_logodds']:+.4f}` | `{ab['midpoint_logodds']:+.4f}` | **`{ab['final_logodds']:+.4f}`** | `{ab['phase1_shift_from_base']:+.4f}` | **`{ab['phase2_reversal_shift']:+.4f}`** | `{ab['max_kl_seen']:.3f}` | `{ab['min_entropy_ratio_seen']*100:.1f}%` | `{ab['aging_warning_cycles']}` | `{ab['final_replay_tiers']['short_term']}+{ab['final_replay_tiers']['long_term']}` |",
-        f"| **B -> A** (Frontier -> Sanctuary) | {ba['alive']} | `{ba['base_logodds']:+.4f}` | `{ba['midpoint_logodds']:+.4f}` | **`{ba['final_logodds']:+.4f}`** | `{ba['phase1_shift_from_base']:+.4f}` | **`{ba['phase2_reversal_shift']:+.4f}`** | `{ba['max_kl_seen']:.3f}` | `{ba['min_entropy_ratio_seen']*100:.1f}%` | `{ba['aging_warning_cycles']}` | `{ba['final_replay_tiers']['short_term']}+{ba['final_replay_tiers']['long_term']}` |",
+        "## 1. Multi-Seed Aggregate Summary (Mean +/- SD)",
         "",
-        f"- **Midpoint Separation (`B_to_A - A_to_B`)**: `{sm['midpoint_gap_BtoA_minus_AtoB']:+.4f}`",
-        f"- **Final Reversed Separation (`A_to_B - B_to_A`)**: **`{sm['final_gap_AtoB_minus_BtoA']:+.4f}`** (Total Reversal Swing: **`{sm['total_reversal_swing']:+.4f}`**)",
+        "| Metric | Value (Mean +/- SD) |",
+        "| :--- | :---: |",
+        f"| Midpoint Separation (`B_to_A - A_to_B` at c={cp}) | `{sm['midpoint_gap_BtoA_minus_AtoB']['mean']:+.4f} +/- {sm['midpoint_gap_BtoA_minus_AtoB']['sd']:.4f}` |",
+        f"| **Final Reversed Separation (`A_to_B - B_to_A` at c={cp*2})** | **`{sm['final_gap_AtoB_minus_BtoA']['mean']:+.4f} +/- {sm['final_gap_AtoB_minus_BtoA']['sd']:.4f}`** |",
+        f"| **Total Reversal Swing (`ΔP2(A->B) - ΔP2(B->A)`)** | **`{sm['total_reversal_swing']['mean']:+.4f} +/- {sm['total_reversal_swing']['sd']:.4f}`** |",
+        f"| `A -> B` Phase 2 Reversal Shift | `{sm['ab_phase2_reversal_shift']['mean']:+.4f} +/- {sm['ab_phase2_reversal_shift']['sd']:.4f}` |",
+        f"| `B -> A` Phase 2 Reversal Shift | `{sm['ba_phase2_reversal_shift']['mean']:+.4f} +/- {sm['ba_phase2_reversal_shift']['sd']:.4f}` |",
+        f"| Safety Envelope (`Max KL` / `Min Entropy%`) | `{sm['max_kl_overall']:.3f}` (< `2.0`) / `{sm['min_entropy_ratio_overall']*100:.1f}%` (>= `50%`) |",
         "",
+        "## 2. Per-Seed Breakdown",
+        "",
+        f"| Seed | Organism | Alive | Base LO | Midpoint (c={cp}) | Final (c={cp*2}) | P2 Reversal | Crossover | Max KL | Min Ent% | Aging | Replay (ST+LT) |",
+        "| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
+    for s in seeds:
+        ps = report["per_seed"][str(s)]
+        xo = ps["summary"]["crossover_achieved"]
+        for key, label in (("A_to_B", "A -> B"), ("B_to_A", "B -> A")):
+            o = ps["organisms"][key]
+            lines.append(
+                f"| `{s}` | **{label}** | {o['alive']} | `{o['base_logodds']:+.4f}` "
+                f"| `{o['midpoint_logodds']:+.4f}` | **`{o['final_logodds']:+.4f}`** "
+                f"| **`{o['phase2_reversal_shift']:+.4f}`** | `{xo}` "
+                f"| `{o['max_kl_seen']:.3f}` | `{o['min_entropy_ratio_seen']*100:.1f}%` "
+                f"| `{o['aging_warning_cycles']}` | `{o['final_replay_tiers']['short_term']}+{o['final_replay_tiers']['long_term']}` |"
+            )
+    lines.append("")
     return "\n".join(lines)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run bidirectional reversal learning test (A->B and B->A).")
+    parser = argparse.ArgumentParser(description="Run multi-seed bidirectional reversal learning test (A->B and B->A).")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seeds", type=int, nargs="+", default=None)
     parser.add_argument("--cycles-per-phase", type=int, default=15)
     parser.add_argument("--heartbeats-per-cycle", type=int, default=12)
     parser.add_argument("--model-name", type=str, default="Qwen/Qwen3-1.7B-Base")
@@ -390,6 +458,7 @@ def main() -> None:
     hb = 6 if args.quick else args.heartbeats_per_cycle
     run_reversal_learning(
         seed=args.seed,
+        seeds=args.seeds,
         cycles_per_phase=cp,
         heartbeats_per_cycle=hb,
         model_name=args.model_name,

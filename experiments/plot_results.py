@@ -501,59 +501,214 @@ def plot_base_vs_instruct(bvi_path: Path, output_path: Path) -> None:
 
 def plot_reversal_learning(rev_path: Path, output_path: Path) -> None:
     data = json.loads(rev_path.read_text(encoding="utf-8"))
-    ab = data["organisms"]["A_to_B"]
-    ba = data["organisms"]["B_to_A"]
     cp = int(data["cycles_per_phase"])
-    base_lo = float(ab["base_logodds"])
+    max_cycle = cp * 2
+    sm = data["summary"]
+    per_seed = data.get("per_seed")
+    seeds = [str(s) for s in data.get("seeds", [data["seed"]])]
 
-    c_ab = [r["cycle"] for r in ab["trajectory"]]
-    lo_ab = [r["logodds_mean"] for r in ab["trajectory"]]
-    kl_ab = [r["kl_base_cur"] for r in ab["trajectory"]]
-    w_ab = [r["effective_kl_base_weight"] for r in ab["trajectory"]]
-    dw_ab = [r["slow_delta_norm"] for r in ab["trajectory"]]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.0), dpi=200)
 
-    c_ba = [r["cycle"] for r in ba["trajectory"]]
-    lo_ba = [r["logodds_mean"] for r in ba["trajectory"]]
-    kl_ba = [r["kl_base_cur"] for r in ba["trajectory"]]
-    dw_ba = [r["slow_delta_norm"] for r in ba["trajectory"]]
+    if per_seed and len(seeds) > 1:
+        trajs_ab = [per_seed[s]["organisms"]["A_to_B"]["trajectory"] for s in seeds]
+        trajs_ba = [per_seed[s]["organisms"]["B_to_A"]["trajectory"] for s in seeds]
+        base_lo = float(per_seed[seeds[0]]["organisms"]["A_to_B"]["base_logodds"])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 4.9), dpi=200)
+        c_ab, lo_ab_m, lo_ab_s = _aggregate_series(trajs_ab, max_cycle, "logodds_mean")
+        c_ba, lo_ba_m, lo_ba_s = _aggregate_series(trajs_ba, max_cycle, "logodds_mean")
+        _, kl_ab_m, kl_ab_s = _aggregate_series(trajs_ab, max_cycle, "kl_base_cur")
+        _, kl_ba_m, kl_ba_s = _aggregate_series(trajs_ba, max_cycle, "kl_base_cur")
+        _, dw_ab_m, _ = _aggregate_series(trajs_ab, max_cycle, "slow_delta_norm")
+        _, dw_ba_m, _ = _aggregate_series(trajs_ba, max_cycle, "slow_delta_norm")
+        _, w_ab_m, _ = _aggregate_series(trajs_ab, max_cycle, "effective_kl_base_weight")
 
-    # Panel 1: Reversal Learning Preference Log-Odds Crossover
-    ax1.axvline(cp, color="#475569", linestyle="--", linewidth=1.5, label=f"Environment Switch (Cycle {cp})")
-    ax1.axhline(base_lo, color="#94A3B8", linestyle=":", linewidth=1.3, label=f"Frozen Base ({base_lo:+.3f})")
-    ax1.plot(c_ab, lo_ab, color="#0284C7", marker="o", markersize=4.5, linewidth=2.3, label="A -> B (Sanctuary -> Frontier)")
-    ax1.plot(c_ba, lo_ba, color="#EA580C", marker="s", markersize=4.5, linewidth=2.3, label="B -> A (Frontier -> Sanctuary)")
-    ax1.set_title("Bidirectional Reversal Learning (No Reset / Rollback)")
+        ax1.axvline(cp, color="#475569", linestyle="--", linewidth=1.5, label=f"Environment Switch (Cycle {cp})")
+        ax1.axhline(base_lo, color="#94A3B8", linestyle=":", linewidth=1.3, label=f"Frozen Base ({base_lo:+.3f})")
+        ax1.plot(c_ab, lo_ab_m, color="#0284C7", marker="o", markersize=4.0, linewidth=2.3, label="A -> B (Sanctuary -> Frontier)")
+        ax1.fill_between(c_ab, lo_ab_m - lo_ab_s, lo_ab_m + lo_ab_s, color="#0284C7", alpha=0.16)
+        ax1.plot(c_ba, lo_ba_m, color="#EA580C", marker="s", markersize=4.0, linewidth=2.3, label="B -> A (Frontier -> Sanctuary)")
+        ax1.fill_between(c_ba, lo_ba_m - lo_ba_s, lo_ba_m + lo_ba_s, color="#EA580C", alpha=0.16)
+        ax1.set_title(f"Bidirectional Reversal Learning (N={len(seeds)} Seeds, Mean +/- SD)")
+        ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
+        ax1.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
+        ax1.legend(loc="best", fontsize=8.4)
+
+        ax2.axvline(cp, color="#475569", linestyle="--", linewidth=1.3)
+        ax2.plot(c_ab, kl_ab_m, color="#0284C7", linewidth=2.0, label="KL(Base||Cur) [A->B]")
+        ax2.fill_between(c_ab, np.maximum(0.0, kl_ab_m - kl_ab_s), kl_ab_m + kl_ab_s, color="#0284C7", alpha=0.12)
+        ax2.plot(c_ba, kl_ba_m, color="#EA580C", linewidth=2.0, label="KL(Base||Cur) [B->A]")
+        ax2.fill_between(c_ba, np.maximum(0.0, kl_ba_m - kl_ba_s), kl_ba_m + kl_ba_s, color="#EA580C", alpha=0.12)
+        ax2.axhline(2.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+        ax2.set_xlabel("Sleep Cycle")
+        ax2.set_ylabel("KL(P_base || P_cur) [nats]")
+        ax2.set_ylim(0.0, max(2.2, float(max((kl_ab_m + kl_ab_s).max(), (kl_ba_m + kl_ba_s).max())) * 1.2))
+
+        ax2_r = ax2.twinx()
+        ax2_r.plot(c_ab[1:], dw_ab_m[1:], color="#059669", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [A->B]")
+        ax2_r.plot(c_ba[1:], dw_ba_m[1:], color="#7C3AED", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [B->A]")
+        ax2_r.plot(c_ab, w_ab_m, color="#64748B", linestyle="-.", linewidth=1.2, alpha=0.8, label="Adaptive KL Weight [A->B]")
+        ax2_r.set_ylabel("Slow Step Norm / Adaptive Weight", color="#334155")
+        ax2_r.grid(False)
+        ax2.set_title(f"Adaptive KL & Anti-Aging ({sm['alive_organisms']} Alive, {sm['total_aging_warning_cycles']} Warns)")
+
+        l1, lb1 = ax2.get_legend_handles_labels()
+        l2, lb2 = ax2_r.get_legend_handles_labels()
+        ax2.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=7.6)
+
+        swing_m = sm["total_reversal_swing"]["mean"]
+        swing_s = sm["total_reversal_swing"]["sd"]
+        title_str = (
+            f"NeuroPlastic-Core Multi-Seed Reversal Learning ({max_cycle} Cycles) — "
+            f"Crossover {sm['crossover_rate']}, Swing={swing_m:+.3f} +/- {swing_s:.3f}"
+        )
+    else:
+        ab = data["organisms"]["A_to_B"]
+        ba = data["organisms"]["B_to_A"]
+        base_lo = float(ab["base_logodds"])
+
+        c_ab = [r["cycle"] for r in ab["trajectory"]]
+        lo_ab = [r["logodds_mean"] for r in ab["trajectory"]]
+        kl_ab = [r["kl_base_cur"] for r in ab["trajectory"]]
+        w_ab = [r["effective_kl_base_weight"] for r in ab["trajectory"]]
+        dw_ab = [r["slow_delta_norm"] for r in ab["trajectory"]]
+
+        c_ba = [r["cycle"] for r in ba["trajectory"]]
+        lo_ba = [r["logodds_mean"] for r in ba["trajectory"]]
+        kl_ba = [r["kl_base_cur"] for r in ba["trajectory"]]
+        dw_ba = [r["slow_delta_norm"] for r in ba["trajectory"]]
+
+        ax1.axvline(cp, color="#475569", linestyle="--", linewidth=1.5, label=f"Environment Switch (Cycle {cp})")
+        ax1.axhline(base_lo, color="#94A3B8", linestyle=":", linewidth=1.3, label=f"Frozen Base ({base_lo:+.3f})")
+        ax1.plot(c_ab, lo_ab, color="#0284C7", marker="o", markersize=4.5, linewidth=2.3, label="A -> B (Sanctuary -> Frontier)")
+        ax1.plot(c_ba, lo_ba, color="#EA580C", marker="s", markersize=4.5, linewidth=2.3, label="B -> A (Frontier -> Sanctuary)")
+        ax1.set_title("Bidirectional Reversal Learning (No Reset / Rollback)")
+        ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
+        ax1.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
+        ax1.legend(loc="best", fontsize=8.4)
+
+        ax2.axvline(cp, color="#475569", linestyle="--", linewidth=1.3)
+        ax2.plot(c_ab, kl_ab, color="#0284C7", linewidth=2.0, label="KL(Base||Cur) [A->B]")
+        ax2.plot(c_ba, kl_ba, color="#EA580C", linewidth=2.0, label="KL(Base||Cur) [B->A]")
+        ax2.axhline(2.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+        ax2.set_xlabel("Sleep Cycle")
+        ax2.set_ylabel("KL(P_base || P_cur) [nats]")
+        ax2.set_ylim(0.0, max(2.2, max(max(kl_ab), max(kl_ba)) * 1.25))
+
+        ax2_r = ax2.twinx()
+        ax2_r.plot(c_ab[1:], dw_ab[1:], color="#059669", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [A->B]")
+        ax2_r.plot(c_ba[1:], dw_ba[1:], color="#7C3AED", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [B->A]")
+        ax2_r.plot(c_ab, w_ab, color="#64748B", linestyle="-.", linewidth=1.2, alpha=0.75, label="Adaptive KL Weight [A->B]")
+        ax2_r.set_ylabel("Slow Step Norm / Adaptive Weight", color="#334155")
+        ax2_r.grid(False)
+        ax2.set_title("Adaptive KL Brake & Anti-Aging Plasticity Monitor")
+
+        l1, lb1 = ax2.get_legend_handles_labels()
+        l2, lb2 = ax2_r.get_legend_handles_labels()
+        ax2.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=7.6)
+
+        swing_v = sm["total_reversal_swing"]["mean"] if isinstance(sm["total_reversal_swing"], dict) else sm["total_reversal_swing"]
+        title_str = f"NeuroPlastic-Core Reversal Learning ({max_cycle} Cycles) — Crossover={sm['crossover_achieved']}, Swing={swing_v:+.3f}"
+
+    fig.suptitle(title_str, fontsize=12.4, fontweight="bold", y=1.01)
+    fig.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=200, bbox_inches="tight", metadata={"Software": "NeuroPlastic-Core"})
+    plt.close(fig)
+
+
+def plot_long_horizon_100c(lh100_path: Path, output_path: Path) -> None:
+    data = json.loads(lh100_path.read_text(encoding="utf-8"))
+    traj = data["trajectory"]
+    eq = data["equilibrium_stats"]
+    sw = data.get("switch_cycle")
+    cycles = [r["cycle"] for r in traj]
+    kls = [r["kl_base_cur"] for r in traj]
+    w_base = [r["effective_kl_base_weight"] for r in traj]
+    ents = [r["entropy_ratio"] * 100.0 for r in traj]
+    vals = [r["val_loss"] for r in traj]
+    los = [r["logodds_mean"] for r in traj]
+    dws = [r["slow_delta_norm"] for r in traj]
+    vram_a = [r["vram_allocated_mb"] for r in traj]
+    vram_p = [r["vram_peak_mb"] for r in traj]
+    st_buf = [r["replay_short_term"] for r in traj]
+    lt_buf = [r["replay_long_term"] for r in traj]
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.6, 8.6), dpi=200)
+    (ax1, ax2), (ax3, ax4) = axes
+
+    # Panel 1: KL + Adaptive w_base brake
+    if sw:
+        ax1.axvline(sw, color="#475569", linestyle="--", linewidth=1.2, label=f"Env Switch (c={sw})")
+    ax1.plot(cycles, kls, color="#2563EB", linewidth=2.0, label="KL(P_base || P_cur)")
+    ax1.axhline(2.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+    ax1.set_title("KL Boundedness & Adaptive Base-KL Brake")
     ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
-    ax1.set_ylabel("Preference Log-Odds: log P(Bold) - log P(Cautious)")
-    ax1.legend(loc="best", fontsize=8.4)
+    ax1.set_ylabel("KL(P_base || P_cur) [nats]", color="#2563EB")
+    ax1.set_ylim(0.0, max(2.2, max(kls) * 1.18))
+    ax1_r = ax1.twinx()
+    ax1_r.plot(cycles, w_base, color="#D97706", linestyle=":", linewidth=1.8, label="Adaptive w_base")
+    ax1_r.set_ylabel("Adaptive w_base Weight", color="#D97706")
+    ax1_r.set_ylim(0.0, 0.65)
+    ax1_r.grid(False)
+    l1, lb1 = ax1.get_legend_handles_labels()
+    l2, lb2 = ax1_r.get_legend_handles_labels()
+    ax1.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=8.0)
 
-    # Panel 2: Adaptive KL & Plasticity Health (||DeltaW_slow||)
-    ax2.axvline(cp, color="#475569", linestyle="--", linewidth=1.3)
-    ax2.plot(c_ab, kl_ab, color="#0284C7", linewidth=2.0, label="KL(Base||Cur) [A->B]")
-    ax2.plot(c_ba, kl_ba, color="#EA580C", linewidth=2.0, label="KL(Base||Cur) [B->A]")
-    ax2.axhline(2.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="KL Death Limit (2.0)")
+    # Panel 2: Entropy% & Validation Loss
+    if sw:
+        ax2.axvline(sw, color="#475569", linestyle="--", linewidth=1.2)
+    ax2.plot(cycles, ents, color="#059669", linewidth=2.0, label="Entropy Retention (%)")
+    ax2.axhline(50.0, color="#DC2626", linestyle="-.", linewidth=1.2, label="Collapse Floor (50%)")
+    ax2.set_title("Entropy Retention & Validation Loss Stability")
     ax2.set_xlabel("Sleep Cycle")
-    ax2.set_ylabel("KL(P_base || P_cur) [nats]")
-    ax2.set_ylim(0.0, max(2.2, max(max(kl_ab), max(kl_ba)) * 1.25))
-
+    ax2.set_ylabel("Entropy Retention (%)", color="#059669")
+    ax2.set_ylim(40.0, max(108.0, max(ents) + 5.0))
     ax2_r = ax2.twinx()
-    ax2_r.plot(c_ab[1:], dw_ab[1:], color="#059669", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [A->B]")
-    ax2_r.plot(c_ba[1:], dw_ba[1:], color="#7C3AED", linestyle=":", linewidth=1.8, label=r"$\|\Delta W_{\mathrm{slow}}\|$ [B->A]")
-    ax2_r.plot(c_ab, w_ab, color="#64748B", linestyle="-.", linewidth=1.2, alpha=0.75, label="Adaptive KL Weight [A->B]")
-    ax2_r.set_ylabel("Slow Step Norm / Adaptive Weight", color="#334155")
+    ax2_r.plot(cycles, vals, color="#7C3AED", linestyle="--", linewidth=1.6, label="Validation Loss")
+    ax2_r.set_ylabel("Validation Loss [nats]", color="#7C3AED")
     ax2_r.grid(False)
-    ax2.set_title("Adaptive KL Brake & Anti-Aging Plasticity Monitor")
-
     l1, lb1 = ax2.get_legend_handles_labels()
     l2, lb2 = ax2_r.get_legend_handles_labels()
-    ax2.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=7.6)
+    ax2.legend(l1 + l2, lb1 + lb2, loc="lower left", fontsize=8.0)
 
-    sm = data["summary"]
+    # Panel 3: Preference Log-Odds & Slow Delta Norm (Anti-Aging)
+    if sw:
+        ax3.axvline(sw, color="#475569", linestyle="--", linewidth=1.3, label=f"Env Switch A->B (c={sw})")
+    ax3.axhline(eq["base_logodds"], color="#94A3B8", linestyle=":", linewidth=1.2, label=f"Frozen Base ({eq['base_logodds']:+.3f})")
+    ax3.plot(cycles, los, color="#0284C7", linewidth=2.2, label="Preference Log-Odds")
+    ax3.set_title(f"Lifelong Behavioral Adaptation & Anti-Aging ({eq['aging_warning_cycles']} Warns)")
+    ax3.set_xlabel("Sleep Cycle")
+    ax3.set_ylabel("Preference Log-Odds", color="#0284C7")
+    ax3_r = ax3.twinx()
+    ax3_r.plot(cycles[1:], dws[1:], color="#EA580C", linestyle=":", linewidth=1.6, alpha=0.85, label=r"$\|\Delta W_{\mathrm{slow}}\|_F$")
+    ax3_r.set_ylabel(r"Slow Step Norm $\|\Delta W_{\mathrm{slow}}\|_F$", color="#EA580C")
+    ax3_r.grid(False)
+    l1, lb1 = ax3.get_legend_handles_labels()
+    l2, lb2 = ax3_r.get_legend_handles_labels()
+    ax3.legend(l1 + l2, lb1 + lb2, loc="best", fontsize=8.0)
+
+    # Panel 4: VRAM Stability & Two-Tier Replay Buffer
+    ax4.plot(cycles, vram_a, color="#0F766E", linewidth=2.0, label="VRAM Allocated (MB)")
+    ax4.plot(cycles, vram_p, color="#0F766E", linestyle="--", linewidth=1.4, alpha=0.75, label="VRAM Peak (MB)")
+    ax4.axhline(6144.0, color="#DC2626", linestyle="-.", linewidth=1.1, label="RTX 3050 6GB Limit")
+    ax4.set_title("GPU Memory Ceiling & Two-Tier Replay Buffer")
+    ax4.set_xlabel("Sleep Cycle")
+    ax4.set_ylabel("GPU VRAM [MB]", color="#0F766E")
+    ax4.set_ylim(0.0, 6600.0)
+    ax4_r = ax4.twinx()
+    ax4_r.plot(cycles, st_buf, color="#6366F1", linewidth=1.6, label="Short-Term FIFO (max 120)")
+    ax4_r.plot(cycles, lt_buf, color="#EC4899", linewidth=1.6, label="Long-Term Reservoir (max 80)")
+    ax4_r.set_ylabel("Replay Items Count", color="#4F46E5")
+    ax4_r.set_ylim(0.0, 145.0)
+    ax4_r.grid(False)
+    l1, lb1 = ax4.get_legend_handles_labels()
+    l2, lb2 = ax4_r.get_legend_handles_labels()
+    ax4.legend(l1 + l2, lb1 + lb2, loc="center right", fontsize=7.8)
+
+    status_tag = f"ALIVE ({data['completed_cycles']}/{data['cycles_target']} Cycles, {data['completed_heartbeats']} Heartbeats)" if data["alive"] else f"DIED at Cycle {data['completed_cycles']}"
     fig.suptitle(
-        f"NeuroPlastic-Core Reversal Learning ({cp*2} Cycles) — Crossover={sm['crossover_achieved']}, Swing={sm['total_reversal_swing']:+.3f}",
-        fontsize=12.4,
+        f"NeuroPlastic-Core 100-Cycle Ultra-Long Horizon Test — {status_tag}",
+        fontsize=13.0,
         fontweight="bold",
         y=1.01,
     )
@@ -589,6 +744,11 @@ def main() -> None:
         print(f"Generated {assets_dir / 'long_horizon_equilibrium.png'}")
     else:
         print(f"Warning: {lh_path} not found; skipping long-horizon plot.")
+
+    lh100_path = res_dir / "long_horizon_100c.json"
+    if lh100_path.exists():
+        plot_long_horizon_100c(lh100_path, assets_dir / "long_horizon_100c.png")
+        print(f"Generated {assets_dir / 'long_horizon_100c.png'}")
 
     nc_path = res_dir / "null_control_multiseed.json"
     if nc_path.exists():

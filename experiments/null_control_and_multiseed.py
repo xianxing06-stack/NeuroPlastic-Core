@@ -488,6 +488,8 @@ def run_null_control_and_multiseed(
             "adaptive_kl_base": adaptive_kl_base,
             "use_advantage_baseline": use_advantage_baseline,
             "downweight_leading_format": downweight_leading_format,
+            "leading_format_weight": 0.0,
+            "leading_format_kl_boost": 2.5,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
