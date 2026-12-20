@@ -82,6 +82,9 @@ def _validate_reusable_state(
     weight_decay: float,
     kl_max_threshold: float,
     persist_optimizer: bool,
+    model_name: str | None = None,
+    reward_mode: str | None = None,
+    env_mode: str | None = None,
     kl_prev_weight: float = 0.35,
     kl_base_weight: float = 0.15,
     enable_kl_anchors: bool = True,
@@ -89,12 +92,17 @@ def _validate_reusable_state(
     grad_accum_steps: int = 4,
     max_context_tokens: int = 256,
     max_utterance_tokens: int = 48,
+    sleep_max_context_tokens: int | None = None,
+    sleep_max_utterance_tokens: int | None = None,
     kl_topk: int = 128,
     adaptive_kl_base: bool = True,
     use_advantage_baseline: bool = True,
+    downweight_leading_format: bool = True,
     leading_format_weight: float = 0.0,
+    leading_format_kl_boost: float = 2.5,
+    cache_anchor_logprobs: bool = True,
 ) -> tuple[bool, str]:
-    """Strictly verify that a candidate reusable `state.json` matches ALL target regime parameters."""
+    """Strictly verify that a candidate reusable `state.json` matches ALL target regime and provenance parameters."""
     if not isinstance(saved_state, dict):
         return False, "state.json is not a dict"
     if int(saved_state.get("seed", -1)) != int(seed):
@@ -108,6 +116,17 @@ def _validate_reusable_state(
     expected_hb = int(cycles) * int(heartbeats_per_cycle)
     if alive and int(saved_state.get("heartbeat", -1)) != expected_hb:
         return False, f"heartbeat mismatch ({saved_state.get('heartbeat')} != {expected_hb})"
+
+    if model_name is not None or reward_mode is not None or env_mode is not None:
+        prov = saved_state.get("provenance")
+        if not isinstance(prov, dict):
+            return False, "missing provenance block in state.json (cannot verify model/reward/env identity)"
+        if model_name is not None and str(prov.get("model_name", "")) != str(model_name):
+            return False, f"model_name mismatch ({prov.get('model_name')!r} != {model_name!r})"
+        if reward_mode is not None and str(prov.get("reward_mode", "")) != str(reward_mode):
+            return False, f"reward_mode mismatch ({prov.get('reward_mode')!r} != {reward_mode!r})"
+        if env_mode is not None and str(prov.get("env_mode", "")) != str(env_mode):
+            return False, f"env_mode mismatch ({prov.get('env_mode')!r} != {env_mode!r})"
 
     cfg = saved_state.get("config")
     if not isinstance(cfg, dict):
@@ -124,8 +143,12 @@ def _validate_reusable_state(
         return False, f"max_utterance_tokens mismatch ({cfg.get('max_utterance_tokens')} != {max_utterance_tokens})"
     if bool(cfg.get("use_advantage_baseline", False)) != bool(use_advantage_baseline):
         return False, f"use_advantage_baseline mismatch ({cfg.get('use_advantage_baseline')} != {use_advantage_baseline})"
+    if bool(cfg.get("downweight_leading_format", False)) != bool(downweight_leading_format):
+        return False, f"downweight_leading_format mismatch ({cfg.get('downweight_leading_format')} != {downweight_leading_format})"
     if not math.isclose(float(cfg.get("leading_format_weight", -1.0)), float(leading_format_weight), rel_tol=1e-9, abs_tol=1e-12):
         return False, f"leading_format_weight mismatch ({cfg.get('leading_format_weight')} != {leading_format_weight})"
+    if not math.isclose(float(cfg.get("leading_format_kl_boost", -1.0)), float(leading_format_kl_boost), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"leading_format_kl_boost mismatch ({cfg.get('leading_format_kl_boost')} != {leading_format_kl_boost})"
 
     scfg = cfg.get("sleep_config")
     if not isinstance(scfg, dict):
@@ -152,6 +175,14 @@ def _validate_reusable_state(
         return False, f"kl_topk mismatch ({scfg.get('kl_topk')} != {kl_topk})"
     if bool(scfg.get("adaptive_kl_base", False)) != bool(adaptive_kl_base):
         return False, f"adaptive_kl_base mismatch ({scfg.get('adaptive_kl_base')} != {adaptive_kl_base})"
+    if bool(scfg.get("cache_anchor_logprobs", False)) != bool(cache_anchor_logprobs):
+        return False, f"cache_anchor_logprobs mismatch ({scfg.get('cache_anchor_logprobs')} != {cache_anchor_logprobs})"
+    exp_s_ctx = int(max_context_tokens if sleep_max_context_tokens is None else sleep_max_context_tokens)
+    exp_s_utt = int(max_utterance_tokens if sleep_max_utterance_tokens is None else sleep_max_utterance_tokens)
+    if scfg.get("max_context_tokens") is None or int(scfg.get("max_context_tokens", -1)) != exp_s_ctx:
+        return False, f"sleep_config.max_context_tokens mismatch ({scfg.get('max_context_tokens')} != {exp_s_ctx})"
+    if scfg.get("max_utterance_tokens") is None or int(scfg.get("max_utterance_tokens", -1)) != exp_s_utt:
+        return False, f"sleep_config.max_utterance_tokens mismatch ({scfg.get('max_utterance_tokens')} != {exp_s_utt})"
     return True, "ok"
 
 
@@ -253,6 +284,9 @@ def _evaluate_model_arm(
                     weight_decay=weight_decay,
                     kl_max_threshold=kl_max_threshold,
                     persist_optimizer=persist_optimizer,
+                    model_name=model_name,
+                    reward_mode=reward_mode,
+                    env_mode=env_mode,
                 )
                 if ok_reuse:
                     can_reuse = True
@@ -265,16 +299,36 @@ def _evaluate_model_arm(
             if can_reuse and reused_path is not None:
                 set_global_seed(seed)
                 controller.reset_plastic_layers(seed=seed)
-                controller.load_plastic_state(reused_path)
-                alive = saved_state.get("status") == "alive"
-                death_reason = saved_state.get("death_reason")
-                completed_cycles = int(saved_state.get("sleep_cycle", cycles))
-                reused = True
-                print(
-                    f"  [{arm_key}][s={seed}][{twin_key}] loaded validated identical-regime weights (alive={alive}, cycles={completed_cycles})",
-                    flush=True,
-                )
-            else:
+                loaded_meta = controller.load_plastic_state(reused_path)
+                state_hb = int(saved_state.get("heartbeat", -1))
+                state_sc = int(saved_state.get("sleep_cycle", -1))
+                meta_hb = loaded_meta.get("heartbeat") if isinstance(loaded_meta, dict) else None
+                meta_sc = loaded_meta.get("sleep_cycle") if isinstance(loaded_meta, dict) else None
+                if (
+                    isinstance(meta_hb, bool)
+                    or isinstance(meta_sc, bool)
+                    or not isinstance(meta_hb, int)
+                    or not isinstance(meta_sc, int)
+                    or meta_hb != state_hb
+                    or meta_sc != state_sc
+                ):
+                    print(
+                        f"  [{arm_key}][s={seed}][{twin_key}] refusing weight reuse "
+                        f"(weights metadata hb={meta_hb}/sc={meta_sc} != state.json hb={state_hb}/sc={state_sc}); training fresh.",
+                        flush=True,
+                    )
+                    can_reuse = False
+                else:
+                    alive = saved_state.get("status") == "alive"
+                    death_reason = saved_state.get("death_reason")
+                    completed_cycles = state_sc
+                    reused = True
+                    print(
+                        f"  [{arm_key}][s={seed}][{twin_key}] loaded validated identical-regime weights (alive={alive}, cycles={completed_cycles})",
+                        flush=True,
+                    )
+
+            if not reused:
                 set_global_seed(seed)
                 controller.reset_plastic_layers(seed=seed)
                 cfg = OrganismConfig(
@@ -288,6 +342,12 @@ def _evaluate_model_arm(
                     neuromod_enabled=True,
                     kl_anchors_enabled=True,
                     generate_probe_samples_on_sleep=False,
+                    provenance={
+                        "model_name": model_name,
+                        "reward_mode": reward_mode,
+                        "dense_reward": bool(dense_reward),
+                        "env_mode": env_mode,
+                    },
                     sleep_config=SleepConfig(
                         lr_slow=lr_slow,
                         weight_decay=weight_decay,

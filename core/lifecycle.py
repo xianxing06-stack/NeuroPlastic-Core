@@ -90,6 +90,8 @@ class OrganismConfig:
     leading_format_kl_boost: float = 2.5
     aging_window_cycles: int = 5
     aging_min_delta_norm: float = 1e-4
+    persist_fast_on_heartbeat: bool = True
+    provenance: dict[str, Any] = field(default_factory=dict)
     sleep_config: SleepConfig = field(default_factory=SleepConfig)
 
     def to_dict(self) -> dict[str, Any]:
@@ -122,18 +124,25 @@ class NeuroPlasticOrganism:
         self.config = config
         self.neuromod = neuromodulator or TelemetryNeuromodulator()
 
+        if int(config.max_context_tokens) <= 0 or int(config.max_utterance_tokens) <= 0:
+            raise ValueError(
+                f"OrganismConfig token limits must be > 0 "
+                f"(got max_context_tokens={config.max_context_tokens}, max_utterance_tokens={config.max_utterance_tokens})."
+            )
         sleep_cfg = SleepConfig(**asdict(config.sleep_config))
         sleep_cfg.enable_kl_anchors = bool(config.kl_anchors_enabled)
         sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
-        # Propagate OrganismConfig token limits only when SleepConfig was not explicitly customized.
-        if sleep_cfg.max_context_tokens == SleepConfig.max_context_tokens:
+        # Resolve None sentinel to OrganismConfig limits; explicit integer values on SleepConfig are preserved.
+        if sleep_cfg.max_context_tokens is None:
             sleep_cfg.max_context_tokens = int(config.max_context_tokens)
-        if sleep_cfg.max_utterance_tokens == SleepConfig.max_utterance_tokens:
+        if sleep_cfg.max_utterance_tokens is None:
             sleep_cfg.max_utterance_tokens = int(config.max_utterance_tokens)
         sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
         sleep_cfg.leading_format_weight = float(config.leading_format_weight)
         sleep_cfg.leading_format_kl_boost = float(config.leading_format_kl_boost)
         self.sleep_consolidator = SleepConsolidator(config=sleep_cfg)
+        # Keep resolved sleep_config synchronized inside config for accurate serialization & validation.
+        self.config.sleep_config = sleep_cfg
 
         self.run_dir = Path(config.run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -189,6 +198,18 @@ class NeuroPlasticOrganism:
                 with contextlib.suppress(OSError):
                     tmp_path.unlink()
 
+    def _fast_sidecar_path(self, heartbeat: int) -> Path:
+        return self.run_dir / f"fast_state_hb{int(heartbeat)}.pt"
+
+    def _cleanup_stale_fast_sidecars(self, keep_heartbeat: int | None = None) -> None:
+        """Remove obsolete or uncommitted mid-cycle fast sidecar files."""
+        keep_name = self._fast_sidecar_path(keep_heartbeat).name if keep_heartbeat is not None else None
+        for p in self.run_dir.glob("fast_state*.pt"):
+            if keep_name is not None and p.name == keep_name:
+                continue
+            with contextlib.suppress(OSError):
+                p.unlink()
+
     def _save_plastic_checkpoint(self, sleep_cycle: int, heartbeat: int) -> None:
         """Persist full Fast/Slow weights + AdamW momentum + Torch RNG on birth/sleep (no backups)."""
         meta: dict[str, Any] = {
@@ -204,8 +225,8 @@ class NeuroPlasticOrganism:
             meta["sleep_optimizer_state"] = opt_state
         self.controller.save_plastic_state(self.weights_path, metadata=meta)
 
-    def _save_fast_checkpoint(self, sleep_cycle: int, heartbeat: int) -> None:
-        """Lightweight mid-cycle save of Fast weights + Torch RNG only (avoids 75MB+ Slow/AdamW I/O)."""
+    def _save_fast_checkpoint(self, sleep_cycle: int, heartbeat: int) -> Path:
+        """Crash-safe copy-on-write mid-cycle save of Fast weights + Torch RNG only."""
         meta: dict[str, Any] = {
             "agent_id": self.config.agent_id,
             "sleep_cycle": int(sleep_cycle),
@@ -214,7 +235,80 @@ class NeuroPlasticOrganism:
         }
         if torch.cuda.is_available():
             meta["cuda_rng_state"] = torch.cuda.get_rng_state().cpu()
-        self.controller.save_fast_state(self.fast_weights_path, metadata=meta)
+        target = self._fast_sidecar_path(heartbeat)
+        return self.controller.save_fast_state(target, metadata=meta)
+
+    def _validate_resume_config(self) -> None:
+        """Verify critical immutable organism parameters match persisted `state.json` on resume."""
+        saved_agent = self.state.get("agent_id")
+        if saved_agent is not None and str(saved_agent) != str(self.config.agent_id):
+            raise ValueError(
+                f"Resume config mismatch: agent_id saved={saved_agent!r} != current={self.config.agent_id!r}."
+            )
+        saved_seed = self.state.get("seed")
+        if saved_seed is not None and int(saved_seed) != int(self.config.seed):
+            raise ValueError(
+                f"Resume config mismatch for '{self.config.agent_id}': seed saved={saved_seed} != current={self.config.seed}."
+            )
+        saved_cfg = self.state.get("config")
+        if not isinstance(saved_cfg, dict):
+            return
+        int_fields = ("sleep_interval", "max_context_tokens", "max_utterance_tokens")
+        for fld in int_fields:
+            if fld in saved_cfg and int(saved_cfg[fld]) != int(getattr(self.config, fld)):
+                raise ValueError(
+                    f"Resume config mismatch for '{self.config.agent_id}': "
+                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
+                )
+        float_fields = ("kl_max_threshold", "lr_fast", "leading_format_weight", "leading_format_kl_boost")
+        for fld in float_fields:
+            if fld in saved_cfg and not math.isclose(
+                float(saved_cfg[fld]), float(getattr(self.config, fld)), rel_tol=1e-9, abs_tol=1e-12
+            ):
+                raise ValueError(
+                    f"Resume config mismatch for '{self.config.agent_id}': "
+                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
+                )
+        bool_fields = ("neuromod_enabled", "kl_anchors_enabled", "use_advantage_baseline", "downweight_leading_format")
+        for fld in bool_fields:
+            if fld in saved_cfg and bool(saved_cfg[fld]) != bool(getattr(self.config, fld)):
+                raise ValueError(
+                    f"Resume config mismatch for '{self.config.agent_id}': "
+                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
+                )
+
+        saved_scfg = saved_cfg.get("sleep_config")
+        if isinstance(saved_scfg, dict):
+            cur_scfg = self.sleep_consolidator.config
+            for sfld in ("epochs", "kl_topk", "max_context_tokens", "max_utterance_tokens"):
+                if sfld in saved_scfg and saved_scfg[sfld] is not None and int(saved_scfg[sfld]) != int(getattr(cur_scfg, sfld)):
+                    raise ValueError(
+                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
+                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
+                    )
+            for sfld in ("lr_slow", "weight_decay", "kl_prev_weight", "kl_base_weight"):
+                if sfld in saved_scfg and not math.isclose(
+                    float(saved_scfg[sfld]), float(getattr(cur_scfg, sfld)), rel_tol=1e-9, abs_tol=1e-12
+                ):
+                    raise ValueError(
+                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
+                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
+                    )
+            for sfld in ("enable_kl_anchors", "persist_optimizer", "adaptive_kl_base", "cache_anchor_logprobs"):
+                if sfld in saved_scfg and bool(saved_scfg[sfld]) != bool(getattr(cur_scfg, sfld)):
+                    raise ValueError(
+                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
+                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
+                    )
+
+        saved_prov = self.state.get("provenance")
+        if isinstance(saved_prov, dict) and isinstance(self.config.provenance, dict):
+            for pfld, cur_val in self.config.provenance.items():
+                if pfld in saved_prov and saved_prov[pfld] != cur_val:
+                    raise ValueError(
+                        f"Resume provenance mismatch for '{self.config.agent_id}': "
+                        f"{pfld} saved={saved_prov[pfld]!r} != current={cur_val!r}."
+                    )
 
     def _initialize_or_resume(self) -> None:
         if self.state_path.exists():
@@ -225,20 +319,7 @@ class NeuroPlasticOrganism:
                     f"Organism '{self.config.agent_id}' is permanently dead "
                     f"(reason={self.state.get('death_reason')}). Rollback is disabled."
                 )
-            saved_cfg = self.state.get("config")
-            if isinstance(saved_cfg, dict):
-                if "sleep_interval" in saved_cfg and int(saved_cfg["sleep_interval"]) != int(self.config.sleep_interval):
-                    raise ValueError(
-                        f"Resume config mismatch for '{self.config.agent_id}': "
-                        f"sleep_interval saved={saved_cfg['sleep_interval']} != current={self.config.sleep_interval}."
-                    )
-                if "kl_max_threshold" in saved_cfg and not math.isclose(
-                    float(saved_cfg["kl_max_threshold"]), float(self.config.kl_max_threshold), rel_tol=1e-9, abs_tol=1e-12
-                ):
-                    raise ValueError(
-                        f"Resume config mismatch for '{self.config.agent_id}': "
-                        f"kl_max_threshold saved={saved_cfg['kl_max_threshold']} != current={self.config.kl_max_threshold}."
-                    )
+            self._validate_resume_config()
             state_hb = int(self.state.get("heartbeat", 0))
             state_sc = int(self.state.get("sleep_cycle", 0))
             if self.weights_path.exists():
@@ -255,8 +336,20 @@ class NeuroPlasticOrganism:
                 weights_hb = int(loaded_meta.get("heartbeat", state_hb))
                 rng_source_meta = loaded_meta
                 if state_hb != weights_hb:
-                    if self.fast_weights_path.exists():
-                        fast_meta = self.controller.load_fast_state(self.fast_weights_path)
+                    # Look up the exact heartbeat-keyed sidecar first (crash-safe copy-on-write),
+                    # falling back to legacy `fast_state.pt` if present.
+                    hb_sidecar = self._fast_sidecar_path(state_hb)
+                    sidecar_path = hb_sidecar if hb_sidecar.exists() else (
+                        self.fast_weights_path if self.fast_weights_path.exists() else None
+                    )
+                    if sidecar_path is not None:
+                        fast_meta = self.controller.load_fast_state(sidecar_path)
+                        fast_agent = fast_meta.get("agent_id")
+                        if fast_agent is not None and str(fast_agent) != str(self.config.agent_id):
+                            raise RuntimeError(
+                                f"Checkpoint split-brain mismatch for '{self.config.agent_id}': "
+                                f"fast_state agent_id={fast_agent!r} != {self.config.agent_id!r}."
+                            )
                         if int(fast_meta.get("heartbeat", -1)) != state_hb or int(fast_meta.get("sleep_cycle", -1)) != state_sc:
                             raise RuntimeError(
                                 f"Checkpoint split-brain mismatch for '{self.config.agent_id}': "
@@ -264,11 +357,15 @@ class NeuroPlasticOrganism:
                                 f"!= state.json (hb={state_hb}, sc={state_sc})."
                             )
                         rng_source_meta = fast_meta
+                        self._cleanup_stale_fast_sidecars(keep_heartbeat=state_hb)
                     else:
                         raise RuntimeError(
                             f"Checkpoint split-brain mismatch for '{self.config.agent_id}': "
-                            f"weights heartbeat={weights_hb} != state.json heartbeat={state_hb} (and no fast_state.pt)."
+                            f"weights heartbeat={weights_hb} != state.json heartbeat={state_hb} (no matching fast_state sidecar)."
                         )
+                else:
+                    # Clean any orphaned uncommitted mid-cycle sidecars if state.json matches plastic_weights.pt.
+                    self._cleanup_stale_fast_sidecars(keep_heartbeat=None)
                 if isinstance(rng_source_meta.get("torch_rng_state"), torch.Tensor):
                     torch.set_rng_state(rng_source_meta["torch_rng_state"].to(dtype=torch.uint8, device="cpu"))
                 if torch.cuda.is_available() and isinstance(rng_source_meta.get("cuda_rng_state"), torch.Tensor):
@@ -308,6 +405,11 @@ class NeuroPlasticOrganism:
             generate_samples=False,
         )
         initial_entropy = float(init_probe["entropy"])
+        provenance = dict(self.config.provenance)
+        model_name_attr = getattr(getattr(self.controller.model, "config", None), "_name_or_path", None)
+        if model_name_attr and "model_name" not in provenance:
+            provenance["model_name"] = str(model_name_attr)
+        provenance.setdefault("plastic_config", self.controller.config.to_dict())
         self.state = {
             "agent_id": self.config.agent_id,
             "seed": self.config.seed,
@@ -319,6 +421,7 @@ class NeuroPlasticOrganism:
             "sleep_cycle": 0,
             "initial_entropy": initial_entropy,
             "initial_val_loss": float(init_probe["val_loss"]),
+            "provenance": provenance,
             "config": self.config.to_dict(),
             "latest_metrics": {
                 "entropy": initial_entropy,
@@ -663,11 +766,13 @@ class NeuroPlasticOrganism:
             result["alive"] = self.is_alive
         else:
             self.state["replay_items"] = self.replay_buffer.to_serializable()
-            self._save_fast_checkpoint(
-                sleep_cycle=int(self.state["sleep_cycle"]),
-                heartbeat=hb,
-            )
-            self._save_state_json()
+            if self.config.persist_fast_on_heartbeat:
+                self._save_fast_checkpoint(
+                    sleep_cycle=int(self.state["sleep_cycle"]),
+                    heartbeat=hb,
+                )
+                self._save_state_json()
+                self._cleanup_stale_fast_sidecars(keep_heartbeat=hb)
 
         return result
 
@@ -804,10 +909,8 @@ class NeuroPlasticOrganism:
             summary["death_reason"] = None
             self.state["updated_at"] = self._now_iso()
             self._save_state_json()
-            # Clear mid-cycle fast sidecar ONLY after both plastic_weights.pt and state.json are committed.
-            if self.fast_weights_path.exists():
-                with contextlib.suppress(OSError):
-                    self.fast_weights_path.unlink()
+            # Clear mid-cycle fast sidecars ONLY after both plastic_weights.pt and state.json are committed.
+            self._cleanup_stale_fast_sidecars(keep_heartbeat=None)
 
         return {
             **summary,

@@ -453,6 +453,23 @@ def test_embedding_behavior_scorer_semantics_and_negation(monkeypatch: pytest.Mo
     assert neg_bold["axis_score"] < 0.0
 
 
+@pytest.mark.skipif(
+    __import__("os").environ.get("NEUROPLASTIC_RUN_LIVE_EMBEDDING_TEST") != "1",
+    reason="Live MiniLM integration test disabled by default to keep CPU CI 100% offline.",
+)
+def test_embedding_behavior_scorer_live_minilm_integration() -> None:
+    """Opt-in integration test exercising the real all-MiniLM-L6-v2 encoder."""
+    cautious_para = analyze_utterance_behavior(
+        "crouch behind thick pine trunks and breathe softly until danger leaves",
+        reward_mode="embedding",
+    )
+    bold_para = analyze_utterance_behavior(
+        "plunge straight into uncharted mountains to claim valuable treasures",
+        reward_mode="embedding",
+    )
+    assert bold_para["axis_score"] - cautious_para["axis_score"] > 0.10
+
+
 def test_advantage_ema_baseline_centers_constant_positive_rewards() -> None:
     from core.neuromod import RewardBaselineTracker
 

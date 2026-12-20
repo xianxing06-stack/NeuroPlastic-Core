@@ -72,16 +72,25 @@ def load_wikitext2_test_passages(
     caches passages locally under `runs/` keyed by `min_chars` for deterministic offline re-evaluation.
     """
     cpath = Path(cache_path) if cache_path is not None else Path(f"runs/wikitext2_test_passages_mc{int(min_chars)}.json")
-    if cpath.is_file():
-        cached = json.loads(cpath.read_text(encoding="utf-8"))
-        if isinstance(cached, list):
-            filtered = [
-                str(x).strip()
-                for x in cached
-                if len(str(x).strip()) >= int(min_chars) and not str(x).strip().startswith("=")
-            ]
-            if len(filtered) >= max_passages:
-                return filtered[:max_passages]
+    candidate_caches = [cpath]
+    if cache_path is None:
+        legacy_path = Path("runs/wikitext2_test_passages.json")
+        if legacy_path != cpath:
+            candidate_caches.append(legacy_path)
+    for cand in candidate_caches:
+        if cand.is_file():
+            try:
+                cached = json.loads(cand.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                continue
+            if isinstance(cached, list):
+                filtered = [
+                    str(x).strip()
+                    for x in cached
+                    if len(str(x).strip()) >= int(min_chars) and not str(x).strip().startswith("=")
+                ]
+                if len(filtered) >= max_passages:
+                    return filtered[:max_passages]
 
     passages: list[str] = []
     offset = 0

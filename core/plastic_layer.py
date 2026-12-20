@@ -24,6 +24,7 @@ import importlib.util
 import inspect
 import math
 import os
+import subprocess
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -35,6 +36,21 @@ import torch.nn.functional as F
 
 ForwardMode = Literal["active", "slow_only", "base", "prev_slow"]
 TrainStage = Literal["awake", "sleep", "none"]
+
+
+def get_git_commit_short() -> str:
+    """Return short HEAD commit SHA for provenance stamping, or 'unknown' if unavailable."""
+    try:
+        repo_root = Path(__file__).resolve().parent.parent
+        out = subprocess.check_output(
+            ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            text=True,
+        ).strip()
+        return out or "unknown"
+    except Exception:
+        return "unknown"
 
 
 @dataclass(frozen=True)
@@ -716,6 +732,7 @@ def load_base_model_and_tokenizer(
     use_cuda, cuda_idx = _resolve_target_device(device)
     runtime_info: dict[str, Any] = {
         "model_name": model_name,
+        "git_commit": get_git_commit_short(),
         "device": f"cuda:{cuda_idx}" if use_cuda else "cpu",
         "dtype": "float32",
         "quantized_4bit": False,

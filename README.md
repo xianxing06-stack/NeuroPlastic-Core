@@ -227,8 +227,8 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 # Step A: 多シード再現性実験（3シード: 42, 100, 2026 / 軽量確認は --quick）
 .venv/bin/python -m experiments.multi_seed_eval --seeds 42 100 2026
 
-# Step B: 30サイクル長期平衡テスト（セクション2の保守レジームは --lr-slow 2e-5 --reward-mode sparse --kl-topk 0）
-.venv/bin/python -m experiments.long_horizon --cycles 30 --lr-slow 2e-5 --reward-mode sparse --kl-topk 0
+# Step B: 30サイクル長期平衡テスト（セクション2の初期 c554f8c 保守レジーム再現フラグ付き）
+.venv/bin/python -m experiments.long_horizon --cycles 30 --lr-slow 2e-5 --reward-mode sparse --kl-topk 0 --max-utterance-tokens 64 --no-persist-optimizer --no-adaptive-kl-base --no-advantage-baseline --no-downweight-leading-format
 
 # Step C: 単一シード アブレーション & 双子実験 + OOD 10問定性比較（runs/twin_divergence/ を生成）
 .venv/bin/python -m experiments.ablation_collapse
@@ -282,7 +282,7 @@ $env:PYTHONPATH = "."
 | **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは**報酬重み `0.0`（完全遮断）＋ Base KL 重み `2.5×`（局所固定）**。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件、1サイクル最低2件保証）は持続ラッチ付きレジームシフト検知（`z_gap > 0.35`, 減衰 `0.98/hb`）で長期比率を `35% → 5%` へ動的調整し、正負同数対照サンプリング（`[pos, neg]`、任意 `context_tag` 存在時は 4 象限バランス `[X_pos, X_neg, Y_pos, Y_neg]`）を実施。 |
 | **二段KL睡眠統合** | `core/sleep.py` | 個体単位の**永続 `AdamW`**、**Top-128 + Tail 近似 KL 参照キャッシュ（メモリ 396倍削減・相関 `r=0.978`）**、現在 KL に応じて `kl_base_weight` を `0.05〜1.50`（`u=0.55` から 2 乗カーブ）で動的制御する**適応 KL ブレーキ**、危険域 `lr_slow` 自動スロットル（`u >= 0.75` で `0.5×`, `u >= 0.85` で `0.25×`）、および安全余力下での環境急変時 `kl_prev` 一時緩和（`0.18`）を備え、`slow_only` モードで最適化（勾配クリップ `1.0`）。 |
 | **不可逆な死＆老化監視** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバックなし）。加えて直近 5 サイクルの $\|\Delta W_{\text{slow}}\|_F$ から非致死バイタル警告（`aging_warning` / `stagnation_cycles`）を常時監視。 |
-| **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価を実装。最適化後実測（[results/inference_benchmark.json](results/inference_benchmark.json), RTX 3050 6GB BF16, ピーク VRAM `3,876 MB`）：分布評価 `682.7 ms`・選好対数オッズ `883.8 ms`・PPL 評価 `649.9 ms`・プローブフル評価 `7,334.7 ms`（最適化前ベースライン比で各 4.1×〜7.3× 高速化）。 |
+| **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価を実装。実測値（[results/inference_benchmark.json](results/inference_benchmark.json), RTX 3050 6GB BF16, ピーク VRAM `3,876 MB`）：単一ターン生成 `2,203.7 ms`（`11.34 tok/s`）・分布評価 `682.7 ms`・選好対数オッズ `883.8 ms`・PPL 評価 `649.9 ms`・プローブフル評価 `7,334.7 ms`。 |
 
 ---
 

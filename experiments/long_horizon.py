@@ -61,6 +61,8 @@ def run_long_horizon(
     persist_optimizer: bool = True,
     use_advantage_baseline: bool = True,
     downweight_leading_format: bool = True,
+    max_utterance_tokens: int = 48,
+    persist_fast_on_heartbeat: bool = False,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -101,15 +103,23 @@ def run_long_horizon(
         seed=seed,
         lr_fast=lr_fast,
         sleep_interval=heartbeats_per_cycle,
+        max_utterance_tokens=max_utterance_tokens,
         kl_max_threshold=kl_max_threshold,
         min_entropy_ratio=0.50,
         neuromod_enabled=True,
         kl_anchors_enabled=True,
         generate_probe_samples_on_sleep=False,
+        persist_fast_on_heartbeat=persist_fast_on_heartbeat,
         use_advantage_baseline=use_advantage_baseline,
         downweight_leading_format=downweight_leading_format,
-        leading_format_weight=0.0,
-        leading_format_kl_boost=2.5,
+        leading_format_weight=0.0 if downweight_leading_format else 1.0,
+        leading_format_kl_boost=2.5 if downweight_leading_format else 1.0,
+        provenance={
+            "model_name": model_name,
+            "reward_mode": reward_mode,
+            "env_mode": env_mode,
+            "switch_cycle": switch_cycle,
+        },
         aging_window_cycles=5,
         aging_min_delta_norm=1e-4,
         sleep_config=SleepConfig(
@@ -268,6 +278,8 @@ def run_long_horizon(
             "persist_optimizer": persist_optimizer,
             "use_advantage_baseline": use_advantage_baseline,
             "downweight_leading_format": downweight_leading_format,
+            "max_utterance_tokens": max_utterance_tokens,
+            "persist_fast_on_heartbeat": persist_fast_on_heartbeat,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -371,6 +383,12 @@ def main() -> None:
     parser.add_argument("--kl-max", type=float, default=2.0)
     parser.add_argument("--kl-topk", type=int, default=128)
     parser.add_argument("--reward-mode", type=str, choices=("sparse", "dense", "embedding"), default="embedding")
+    parser.add_argument("--max-utterance-tokens", type=int, default=48)
+    parser.add_argument("--no-persist-optimizer", action="store_true")
+    parser.add_argument("--no-adaptive-kl-base", action="store_true")
+    parser.add_argument("--no-advantage-baseline", action="store_true")
+    parser.add_argument("--no-downweight-leading-format", action="store_true")
+    parser.add_argument("--persist-fast-on-heartbeat", action="store_true")
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
@@ -395,6 +413,12 @@ def main() -> None:
         kl_max_threshold=args.kl_max,
         kl_topk=args.kl_topk,
         reward_mode=args.reward_mode,  # type: ignore[arg-type]
+        adaptive_kl_base=not args.no_adaptive_kl_base,
+        persist_optimizer=not args.no_persist_optimizer,
+        use_advantage_baseline=not args.no_advantage_baseline,
+        downweight_leading_format=not args.no_downweight_leading_format,
+        max_utterance_tokens=args.max_utterance_tokens,
+        persist_fast_on_heartbeat=args.persist_fast_on_heartbeat,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,

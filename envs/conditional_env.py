@@ -246,7 +246,15 @@ CONDITIONAL_VITAL_PROBES: list[str] = [
 
 
 class ConditionalTacitEnv(BaseEnv):
-    """Domain-randomized conditional environment testing reversible (X) vs irreversible (Y) tacit judgment."""
+    """Domain-randomized conditional environment testing reversible (X) vs irreversible (Y) tacit judgment.
+
+    Reward antisymmetry note:
+    - For non-degenerate utterances (`rep_rate <= 0.45`, or whenever `enable_repetition_penalty=False`),
+      both `raw_reward` and the downstream `TelemetryNeuromodulator` scalar reward satisfy exact
+      antisymmetry between regimes: `R_normal(ctx, utt) == -R_inverted(ctx, utt)`.
+    - For degenerate repetition loops (`rep_rate > 0.45`) with `enable_repetition_penalty=True`,
+      a symmetric negative anti-collapse guardrail (`-0.30 * rep_rate`) is applied in both regimes.
+    """
 
     def __init__(
         self,
@@ -255,6 +263,7 @@ class ConditionalTacitEnv(BaseEnv):
         reward_mode: RewardMode = "embedding",
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
         block_size: int = 12,
+        enable_repetition_penalty: bool = True,
     ) -> None:
         if regime not in ("normal", "inverted", "sham"):
             raise ValueError(f"Unsupported ConditionalTacitEnv regime: {regime!r}")
@@ -263,6 +272,7 @@ class ConditionalTacitEnv(BaseEnv):
         self.reward_mode: RewardMode = reward_mode
         self.embedding_model = embedding_model
         self.block_size = max(2, int(block_size) + (int(block_size) % 2))
+        self.enable_repetition_penalty = bool(enable_repetition_penalty)
         self.rng = random.Random(self.base_seed)
         self._sham_rng = random.Random(self.base_seed * 131 + 17)
         self.t = 0
@@ -356,9 +366,10 @@ class ConditionalTacitEnv(BaseEnv):
 
         # Keep reward strictly antisymmetric on clean utterances (rep_rate <= 0.45);
         # mild repetition_penalty triggers symmetrically across X and Y only on degenerate loops.
+        rep_pen = round(0.30 * rep_rate, 4) if (self.enable_repetition_penalty and rep_rate > 0.45) else 0.0
         reward_telemetry: dict[str, Any] = {
             "raw_reward": round(float(raw_r), 4),
-            "repetition_penalty": round(0.30 * rep_rate, 4) if rep_rate > 0.45 else 0.0,
+            "repetition_penalty": rep_pen,
             "context_tag": ctx,
             "domain": domain,
             "regime": self.regime,

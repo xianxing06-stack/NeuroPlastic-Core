@@ -2,7 +2,7 @@
 
 - **Model**: `Qwen/Qwen3-1.7B-Base` (bfloat16 on `cuda:0`)
 - **Micro-Probe Corpus**: 20 general English passages (627 tokens) + 10 general Japanese passages (469 tokens), zero overlap with `SurvivalEnv`.
-- **Standard Public Dataset**: `Salesforce/wikitext` (`wikitext-2-raw-v1`, test split, first 200 passages, 35343 tokens).
+- **Standard Public Dataset**: `Salesforce/wikitext` (`wikitext-2-raw-v1`, test split, first 200 non-header passages >= 80 chars, truncated to max 384 tokens/passage, 35343 tokens).
 
 | Organism | WikiText-2 Test PPL | Delta vs Base | English PPL (20) | Japanese PPL (10) | Micro Combined PPL | Delta vs Base |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
