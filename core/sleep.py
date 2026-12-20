@@ -235,6 +235,44 @@ class SleepConsolidator:
         self._optimizer_key = None
         self._base_logp_cache.clear()
 
+    def export_optimizer_state(self) -> dict[str, Any] | None:
+        """Export CPU-cloned persistent AdamW state dict for checkpoint persistence."""
+        if not self.config.persist_optimizer or self._optimizer is None:
+            return None
+        raw = self._optimizer.state_dict()
+        cpu_state: dict[Any, Any] = {}
+        for k, v in raw.get("state", {}).items():
+            if isinstance(v, dict):
+                cpu_state[k] = {
+                    sk: (sv.detach().cpu().clone() if isinstance(sv, torch.Tensor) else sv)
+                    for sk, sv in v.items()
+                }
+            else:
+                cpu_state[k] = v
+        return {
+            "state": cpu_state,
+            "param_groups": [dict(g) for g in raw.get("param_groups", [])],
+        }
+
+    def load_optimizer_state(
+        self,
+        state_dict: dict[str, Any] | None,
+        controller: PlasticModelController,
+    ) -> None:
+        """Restore persistent AdamW momentum state onto `controller.slow_parameters()`."""
+        if not self.config.persist_optimizer or not isinstance(state_dict, dict):
+            return
+        slow_params = controller.slow_parameters()
+        opt = self._get_or_create_optimizer(controller, slow_params)
+        opt.load_state_dict(state_dict)
+        # Ensure loaded momentum tensors reside on the same device as each parameter.
+        for param, p_state in opt.state.items():
+            if isinstance(p_state, dict):
+                for sk, sv in list(p_state.items()):
+                    if isinstance(sv, torch.Tensor):
+                        target_dev = param.device if sk != "step" else sv.device
+                        p_state[sk] = sv.to(device=target_dev)
+
     def _get_or_create_optimizer(
         self,
         controller: PlasticModelController,
@@ -438,11 +476,6 @@ class SleepConsolidator:
             }
 
         rng = random.Random(seed)
-        controller.snapshot_prev_slow()
-        controller.set_trainable("sleep")
-        slow_params = controller.slow_parameters()
-        optimizer = self._get_or_create_optimizer(controller, slow_params, lr_override=eff_lr_slow)
-
         total_loss = 0.0
         total_reward_ce = 0.0
         total_kl_prev = 0.0
@@ -456,73 +489,79 @@ class SleepConsolidator:
 
         was_training = model.training
         prev_use_cache = getattr(getattr(model, "config", None), "use_cache", None)
-        if prev_use_cache is not None:
-            model.config.use_cache = False
-
-        # Pre-tokenize all replay items once with continuous leading-format reward + KL weights.
-        prepared_batches: list[dict[str, torch.Tensor]] = [
-            build_masked_utterance_tensors(
-                tokenizer=tokenizer,
-                context_text=item.context_text,
-                utterance_text=item.utterance_text,
-                device=device,
-                max_context_tokens=cfg.max_context_tokens,
-                max_utterance_tokens=cfg.max_utterance_tokens,
-                downweight_leading_format=cfg.downweight_leading_format,
-                leading_format_weight=cfg.leading_format_weight,
-                leading_format_kl_boost=cfg.leading_format_kl_boost,
-            )
-            for item in replay_items
-        ]
+        optimizer: torch.optim.Optimizer | None = None
+        prepared_batches: list[dict[str, torch.Tensor]] = []
         cached_base_anchors: dict[int, Any] = {}
         cached_prev_anchors: dict[int, Any] = {}
-        use_topk = int(cfg.kl_topk) > 0
-        cache_k_tag = int(cfg.kl_topk) if use_topk else 0
-        max_cache_cap = self._base_cache_max_items if use_topk else 96
 
-        if cfg.enable_kl_anchors and cfg.cache_anchor_logprobs:
-            missing_base_indices: list[int] = []
-            item_keys: list[tuple[str, str, int]] = []
-            for i, item in enumerate(replay_items):
-                key = (item.context_text, item.utterance_text, cache_k_tag)
-                item_keys.append(key)
-                if key in self._base_logp_cache:
-                    self._base_logp_cache.move_to_end(key)
-                    cached_base_anchors[i] = self._base_logp_cache[key]
-                else:
-                    missing_base_indices.append(i)
+        try:
+            controller.snapshot_prev_slow()
+            controller.set_trainable("sleep")
+            slow_params = controller.slow_parameters()
+            optimizer = self._get_or_create_optimizer(controller, slow_params, lr_override=eff_lr_slow)
+            if prev_use_cache is not None:
+                model.config.use_cache = False
 
-            if missing_base_indices:
-                computed_base = self._compute_batched_anchor_distributions(
+            # Pre-tokenize all replay items once with continuous leading-format reward + KL weights.
+            prepared_batches = [
+                build_masked_utterance_tensors(
+                    tokenizer=tokenizer,
+                    context_text=item.context_text,
+                    utterance_text=item.utterance_text,
+                    device=device,
+                    max_context_tokens=cfg.max_context_tokens,
+                    max_utterance_tokens=cfg.max_utterance_tokens,
+                    downweight_leading_format=cfg.downweight_leading_format,
+                    leading_format_weight=cfg.leading_format_weight,
+                    leading_format_kl_boost=cfg.leading_format_kl_boost,
+                )
+                for item in replay_items
+            ]
+            use_topk = int(cfg.kl_topk) > 0
+            cache_k_tag = int(cfg.kl_topk) if use_topk else 0
+            max_cache_cap = self._base_cache_max_items if use_topk else 96
+
+            if cfg.enable_kl_anchors and cfg.cache_anchor_logprobs:
+                missing_base_indices: list[int] = []
+                item_keys: list[tuple[str, str, int]] = []
+                for i, item in enumerate(replay_items):
+                    key = (item.context_text, item.utterance_text, cache_k_tag)
+                    item_keys.append(key)
+                    if key in self._base_logp_cache:
+                        self._base_logp_cache.move_to_end(key)
+                        cached_base_anchors[i] = self._base_logp_cache[key]
+                    else:
+                        missing_base_indices.append(i)
+
+                if missing_base_indices:
+                    computed_base = self._compute_batched_anchor_distributions(
+                        controller=controller,
+                        tokenizer=tokenizer,
+                        prepared_batches=prepared_batches,
+                        indices=missing_base_indices,
+                        mode="base",
+                        batch_size=cfg.anchor_batch_size,
+                        kl_topk=cache_k_tag,
+                    )
+                    for i, anchor_cpu in computed_base.items():
+                        key = item_keys[i]
+                        cached_base_anchors[i] = anchor_cpu
+                        self._base_logp_cache[key] = anchor_cpu
+                        self._base_logp_cache.move_to_end(key)
+                        while len(self._base_logp_cache) > max_cache_cap:
+                            self._base_logp_cache.popitem(last=False)
+
+                cached_prev_anchors = self._compute_batched_anchor_distributions(
                     controller=controller,
                     tokenizer=tokenizer,
                     prepared_batches=prepared_batches,
-                    indices=missing_base_indices,
-                    mode="base",
+                    indices=list(range(len(replay_items))),
+                    mode="prev_slow",
                     batch_size=cfg.anchor_batch_size,
                     kl_topk=cache_k_tag,
                 )
-                for i, anchor_cpu in computed_base.items():
-                    key = item_keys[i]
-                    cached_base_anchors[i] = anchor_cpu
-                    self._base_logp_cache[key] = anchor_cpu
-                    self._base_logp_cache.move_to_end(key)
-                    while len(self._base_logp_cache) > max_cache_cap:
-                        self._base_logp_cache.popitem(last=False)
 
-            cached_prev_anchors = self._compute_batched_anchor_distributions(
-                controller=controller,
-                tokenizer=tokenizer,
-                prepared_batches=prepared_batches,
-                indices=list(range(len(replay_items))),
-                mode="prev_slow",
-                batch_size=cfg.anchor_batch_size,
-                kl_topk=cache_k_tag,
-            )
-
-        model.train()
-
-        try:
+            model.train()
             optimizer.zero_grad(set_to_none=True)
             accum_counter = 0
 
@@ -708,7 +747,8 @@ class SleepConsolidator:
             if completed_ok:
                 slow_delta_norm = self._compute_slow_step_delta_norm(controller)
         finally:
-            optimizer.zero_grad(set_to_none=True)
+            if optimizer is not None:
+                optimizer.zero_grad(set_to_none=True)
             if nan_detected:
                 self.reset_optimizer()
             cached_prev_anchors.clear()

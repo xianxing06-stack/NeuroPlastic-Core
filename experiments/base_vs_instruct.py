@@ -70,6 +70,58 @@ def _mean_sd(vals: list[float]) -> dict[str, float]:
     return {"mean": float(np.mean(arr)), "sd": sd, "n": int(arr.size)}
 
 
+def _validate_reusable_state(
+    saved_state: dict[str, Any],
+    *,
+    seed: int,
+    cycles: int,
+    heartbeats_per_cycle: int,
+    lr_fast: float,
+    lr_slow: float,
+    sleep_epochs: int,
+    weight_decay: float,
+    kl_max_threshold: float,
+    persist_optimizer: bool,
+) -> tuple[bool, str]:
+    """Strictly verify that a candidate reusable `state.json` matches ALL target regime parameters."""
+    if not isinstance(saved_state, dict):
+        return False, "state.json is not a dict"
+    if int(saved_state.get("seed", -1)) != int(seed):
+        return False, f"seed mismatch ({saved_state.get('seed')} != {seed})"
+    alive = saved_state.get("status") == "alive"
+    completed = int(saved_state.get("sleep_cycle", -1))
+    if alive and completed != int(cycles):
+        return False, f"cycle mismatch ({completed} != {cycles})"
+    if not alive and completed > int(cycles):
+        return False, f"dead run exceeded target cycles ({completed} > {cycles})"
+    expected_hb = int(cycles) * int(heartbeats_per_cycle)
+    if alive and "heartbeat" in saved_state and int(saved_state["heartbeat"]) != expected_hb:
+        return False, f"heartbeat mismatch ({saved_state['heartbeat']} != {expected_hb})"
+
+    cfg = saved_state.get("config")
+    if not isinstance(cfg, dict):
+        return False, "missing config block in state.json"
+    if int(cfg.get("sleep_interval", -1)) != int(heartbeats_per_cycle):
+        return False, f"sleep_interval mismatch ({cfg.get('sleep_interval')} != {heartbeats_per_cycle})"
+    if not math.isclose(float(cfg.get("lr_fast", -1.0)), float(lr_fast), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"lr_fast mismatch ({cfg.get('lr_fast')} != {lr_fast})"
+    if not math.isclose(float(cfg.get("kl_max_threshold", -1.0)), float(kl_max_threshold), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"kl_max_threshold mismatch ({cfg.get('kl_max_threshold')} != {kl_max_threshold})"
+
+    scfg = cfg.get("sleep_config")
+    if not isinstance(scfg, dict):
+        return False, "missing sleep_config block in state.json"
+    if not math.isclose(float(scfg.get("lr_slow", -1.0)), float(lr_slow), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"lr_slow mismatch ({scfg.get('lr_slow')} != {lr_slow})"
+    if int(scfg.get("epochs", -1)) != int(sleep_epochs):
+        return False, f"sleep_epochs mismatch ({scfg.get('epochs')} != {sleep_epochs})"
+    if not math.isclose(float(scfg.get("weight_decay", -1.0)), float(weight_decay), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"weight_decay mismatch ({scfg.get('weight_decay')} != {weight_decay})"
+    if bool(scfg.get("persist_optimizer", False)) != bool(persist_optimizer):
+        return False, f"persist_optimizer mismatch ({scfg.get('persist_optimizer')} != {persist_optimizer})"
+    return True, "ok"
+
+
 def _evaluate_model_arm(
     arm_key: str,
     model_name: str,
@@ -153,17 +205,40 @@ def _evaluate_model_arm(
                 else None
             )
 
+            can_reuse = False
+            saved_state: dict[str, Any] = {}
             if reused_path is not None and reused_path.is_file() and reused_state_path is not None and reused_state_path.is_file():
+                saved_state = json.loads(reused_state_path.read_text(encoding="utf-8"))
+                ok_reuse, reason = _validate_reusable_state(
+                    saved_state,
+                    seed=seed,
+                    cycles=cycles,
+                    heartbeats_per_cycle=heartbeats_per_cycle,
+                    lr_fast=lr_fast,
+                    lr_slow=lr_slow,
+                    sleep_epochs=sleep_epochs,
+                    weight_decay=weight_decay,
+                    kl_max_threshold=kl_max_threshold,
+                    persist_optimizer=persist_optimizer,
+                )
+                if ok_reuse:
+                    can_reuse = True
+                else:
+                    print(
+                        f"  [{arm_key}][s={seed}][{twin_key}] refusing weight reuse ({reason}); training fresh.",
+                        flush=True,
+                    )
+
+            if can_reuse and reused_path is not None:
                 set_global_seed(seed)
                 controller.reset_plastic_layers(seed=seed)
                 controller.load_plastic_state(reused_path)
-                saved_state = json.loads(reused_state_path.read_text(encoding="utf-8"))
                 alive = saved_state.get("status") == "alive"
                 death_reason = saved_state.get("death_reason")
                 completed_cycles = int(saved_state.get("sleep_cycle", cycles))
                 reused = True
                 print(
-                    f"  [{arm_key}][s={seed}][{twin_key}] loaded identical-regime weights (alive={alive}, cycles={completed_cycles})",
+                    f"  [{arm_key}][s={seed}][{twin_key}] loaded validated identical-regime weights (alive={alive}, cycles={completed_cycles})",
                     flush=True,
                 )
             else:
@@ -354,7 +429,7 @@ def run_base_vs_instruct(
     cpu: bool = False,
     output_dir: str = "results",
     runs_dir: str = "runs/base_vs_instruct",
-    reuse_base_runs: str | None = "runs/null_control_multiseed",
+    reuse_base_runs: str | None = None,
 ) -> dict[str, Any]:
     t_start = time.time()
     out_path = Path(output_dir)
@@ -582,7 +657,12 @@ def main() -> None:
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
-    parser.add_argument("--reuse-base-runs", type=str, default="runs/null_control_multiseed")
+    parser.add_argument(
+        "--reuse-base-runs",
+        type=str,
+        default="",
+        help="Optional directory of strictly matching Base runs to reuse (validated against state.json; default: train fresh).",
+    )
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 

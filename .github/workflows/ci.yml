@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers accelerate numpy scipy matplotlib pytest
+
+      - name: Syntax check (py_compile)
+        run: python -m py_compile $(find core envs experiments tests -name '*.py')
+
+      - name: Verify package installation and external import
+        run: |
+          pip install --no-deps --no-build-isolation .
+          python -c "import core.lifecycle, core.neuromod, core.plastic_layer, core.sleep, envs.conditional_env"
+
+      - name: Run unit tests (CPU-only, no external model downloads)
+        run: pytest -q tests/

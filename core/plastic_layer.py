@@ -639,12 +639,32 @@ def _enable_checkpointing_for_frozen_base(model: nn.Module) -> None:
         model.config.use_cache = False
 
 
+def _resolve_target_device(device: str | torch.device | None) -> tuple[bool, int]:
+    """Resolve optional device specifier into `(use_cuda, cuda_index)` with ordinal validation."""
+    if device is None:
+        return (torch.cuda.is_available(), 0)
+    dev = torch.device(device)
+    if dev.type == "cpu":
+        return (False, 0)
+    if dev.type == "cuda":
+        if not torch.cuda.is_available():
+            return (False, 0)
+        idx = int(dev.index) if dev.index is not None else 0
+        n_gpus = int(torch.cuda.device_count())
+        if idx < 0 or idx >= n_gpus:
+            raise ValueError(
+                f"Requested CUDA device '{dev}' is out of range (available CUDA devices: {n_gpus})."
+            )
+        return (True, idx)
+    raise ValueError(f"Unsupported device type: {device!r}")
+
+
 def load_base_model_and_tokenizer(
     model_name: str = "Qwen/Qwen3-1.7B-Base",
     load_in_4bit: bool = False,
     prefer_bf16: bool = True,
     gradient_checkpointing: bool = True,
-    device: str | None = None,
+    device: str | torch.device | None = None,
 ) -> tuple[nn.Module, Any, dict[str, Any]]:
     """Load RLHF-free base model with BF16-first + automatic 4-bit OOM fallback + CPU fallback."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -653,10 +673,10 @@ def load_base_model_and_tokenizer(
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    use_cuda = (device != "cpu") and torch.cuda.is_available()
+    use_cuda, cuda_idx = _resolve_target_device(device)
     runtime_info: dict[str, Any] = {
         "model_name": model_name,
-        "device": "cuda:0" if use_cuda else "cpu",
+        "device": f"cuda:{cuda_idx}" if use_cuda else "cpu",
         "dtype": "float32",
         "quantized_4bit": False,
         "fallback_triggered": False,
@@ -702,7 +722,7 @@ def load_base_model_and_tokenizer(
         return AutoModelForCausalLM.from_pretrained(
             model_name,
             quantization_config=bnb_config,
-            device_map={"": 0},
+            device_map={"": cuda_idx},
             low_cpu_mem_usage=True,
             **extra_kwargs,
         )
@@ -717,7 +737,7 @@ def load_base_model_and_tokenizer(
             model = AutoModelForCausalLM.from_pretrained(
                 model_name,
                 **{dtype_key: compute_dtype},
-                device_map={"": 0},
+                device_map={"": cuda_idx},
                 low_cpu_mem_usage=True,
                 **extra_kwargs,
             )

@@ -44,7 +44,11 @@ class ChatEnv(BaseEnv):
         return self.observe()
 
     def set_human_input(self, message: str) -> None:
-        self._current_message = message.strip().replace("\n", " ")
+        """Sanitize human CLI text so brackets/all Unicode linebreaks cannot forge `[event ...]` headers."""
+        # splitlines() strips \r, \n, \u2028, \u2029, \x85, \x0b, \x0c uniformly.
+        single_line = " ".join(message.splitlines())
+        sanitized = single_line.replace("\t", " ").replace("[", "(").replace("]", ")")
+        self._current_message = " ".join(sanitized.split())
 
     def set_human_feedback(self, feedback: float) -> None:
         self._pending_feedback = max(-1.0, min(1.0, float(feedback)))
@@ -189,6 +193,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     print()
 
     turns_done = 0
+    died_in_session = False
     try:
         while True:
             if args.max_turns > 0 and turns_done >= args.max_turns:
@@ -223,9 +228,11 @@ def run_cli(argv: list[str] | None = None) -> int:
                     )
                     if not sr["alive"]:
                         print("[DEAD] Organism died irreversibly during sleep.")
+                        died_in_session = True
                         break
                 except OrganismDeadError as exc:
                     print(f"[DEAD] {exc}")
+                    died_in_session = True
                     break
                 continue
 
@@ -256,9 +263,11 @@ def run_cli(argv: list[str] | None = None) -> int:
                     )
                 if not res["alive"]:
                     print(f"[DEAD] Permanent death triggered: {organism.state.get('death_reason')}")
+                    died_in_session = True
                     break
             except OrganismDeadError as exc:
                 print(f"[DEAD] {exc}")
+                died_in_session = True
                 break
 
             turns_done += 1
@@ -266,7 +275,7 @@ def run_cli(argv: list[str] | None = None) -> int:
         print("\n[NeuroPlastic-Core] Interrupted cleanly by user (in-progress turn discarded).")
 
     print("[NeuroPlastic-Core] Session ended.")
-    return 0
+    return 1 if died_in_session else 0
 
 
 if __name__ == "__main__":

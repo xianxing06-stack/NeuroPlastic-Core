@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuroplastic-core"
+version = "0.4.0"
+description = "RLHF-free dual-timescale neuroplasticity architecture with neuromodulated gating and dual-KL sleep consolidation."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.4.0",
+    "transformers>=4.46.0",
+    "accelerate>=0.34.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11.0",
+    "matplotlib>=3.8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+quant = [
+    "bitsandbytes>=0.43.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["core*", "envs*", "experiments*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"

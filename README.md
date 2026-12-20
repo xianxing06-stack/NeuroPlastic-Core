@@ -76,7 +76,7 @@ flowchart LR
 | **Twin A**（Env A: 慎重・保全, 16サイクル） | **`15.12`** (**`+1.45%`**) | `9.91` | `8.84` | `9.44` (`-0.35%`) |
 | **Twin B**（Env B: 探索・開拓, 16サイクル） | **`14.98`** (**`+0.47%`**) | `9.99` | `8.82` | `9.47` (`+0.03%`) |
 
-16サイクル（192拍動）の不可逆な重み更新で性格が有意に分岐した後も（`seed=42`: `KL=0.308 / 0.404`, In-Domain `Δ=+0.3220`, OOD `10/10` 全勝）、標準ベンチマーク **WikiText-2 Test（先頭200パッセージ / 35,343トークン）** における Perplexity 劣化は **`+0.47%〜+1.45%`（1.5%未満）** に抑えられています（※単一シード `seed=42`・先頭200パッセージ評価。詳細: [results/perplexity_eval.md](results/perplexity_eval.md)）。
+16サイクル（192拍動）の不可逆な重み更新で性格が有意に分岐した後も（`results/perplexity_eval.json` は `0e839dd` 時点の 16 サイクル `seed=42` チェックポイント `runs/null_control_multiseed/seed_42/` を評価：`KL=0.308 / 0.404`, In-Domain `Δ=+0.3220`, OOD `10/10` 全勝。現行 Cycle 2 統一版 5 シードの `seed=42` はセクション 5 参照：`KL=0.426 / 0.738`, In-Domain `Δ=+0.3444`, OOD `8/10`）、標準ベンチマーク **WikiText-2 Test（非見出し・80文字以上の先頭200パッセージ / 各最大384トークン / 計35,343トークン）** における Perplexity 劣化は **`+0.47%〜+1.45%`（1.5%未満）** に抑えられています（※単一シード `seed=42` 評価。詳細: [results/perplexity_eval.md](results/perplexity_eval.md)）。
 
 ---
 
@@ -133,7 +133,7 @@ flowchart LR
    - **安全性・非老化・リプレイ飢餓解消**: 1サイクル最低 2 件のリプレイ保証導入により、以前 `28+0` / `48+0` で枯渇していたバッファが全個体 **`82+0`〜`120+71`** へ回復し、**6/6 全個体生存**（最大 `KL = 1.230 < 2.0`, 最小エントロピー `69.9% >= 50%`, **老化警告 `0回`**, Base SHA-256 厳密不変）を達成しました。
    - **短ホライズン（15c→15c）特有の慣性ラグ（クロスオーバー `0/3`）**: `B→A` の Phase 2 反転は `s=42: -0.0889`, `s=100: -0.1786` へ改善し、`A→B` も c=20〜25 で底打ち反転（`s=42: +0.150 → +0.249`, `s=100: -0.511 → -0.296`）したものの、15サイクル時点では長期枠が `0` 件のまま短期 FIFO（120件）に Phase 1 記憶が残存する 5〜10 サイクルの慣性ラグと、`shift_threshold=0.35` ラッチの Phase 1 発火による中間点差圧縮（`+0.1881 ± 0.3364`）が重なり、30サイクル終了時点での完全クロスオーバーには至りませんでした（一方、上記 50c→50c 100サイクルランでは c=50 切替後 15 サイクルで `+0.899`・50 サイクルで `+1.430` の完全反転を実証）。
 4. **因果対照 Sham Control（報酬符号ランダム化, `N=3` シード `42, 100, 2026`, 16サイクル, 6/6 生存）**:
-   - **正規 5 シード群と完全同一の Cycle 2 コード**で報酬符号のみランダム反転（Rademacher `±1`）した対照群では、**OOD 10未知ジレンマ `Δ(B - A) = -0.0022 ± 0.0032`（`p = 0.358`, `g = -0.391`, `1/3` B>A）** と転移が消失し、**Action-Subspace JS も `0.00105`**（同一環境 Null `0.00099` と同等、正規群異環境 `0.00461` の約 1/4.4）にとどまりました。In-Domain ではイベント数値テレメトリ差および符号不変な顕著度 `|reward|` 保持により小幅な `+0.1486`（`p = 0.144`, `N=3` 非有意）が残存するため、In-Domain 側の厳密な因果切り分けには `N >= 10` シードでの直接 `Real - Sham` 対比較および完全ランダム重み Sham の追加が今後の課題です。
+   - **正規 5 シード群と完全同一の Cycle 2 コード・同一初期環境設定**下で、閉ループ相互作用中の生報酬符号のみを Rademacher `±1` でランダム反転した対照群（※閉ループのため発話変化に伴い後続イベント列は分岐）では、**OOD 10未知ジレンマ `Δ(B - A) = -0.0022 ± 0.0032`（`p = 0.358`, `g = -0.391`, `1/3` B>A）** と転移が消失し、**Action-Subspace JS も `0.00105`**（同一環境 Null `0.00099` と同等、正規群異環境 `0.00461` の約 1/4.4）にとどまりました。In-Domain ではイベント数値テレメトリ差および符号不変な顕著度 `|reward|` 保持により小幅な `+0.1486`（`p = 0.144`, `N=3` 非有意）が残存するため、In-Domain 側の厳密な因果切り分けには `N >= 10` シードでの直接 `Real - Sham` 対比較および完全ランダム重み Sham の追加が今後の課題です。
 
 ---
 
@@ -237,8 +237,10 @@ PYTHONPATH=. .venv/bin/python -m experiments.long_horizon --cycles 30
 PYTHONPATH=. .venv/bin/python -m experiments.ablation_collapse
 PYTHONPATH=. .venv/bin/python -m experiments.twin_divergence
 
-# Step D: 基礎言語 PPL 検証 & OOD 10問比較（※先に Step C の twin_divergence で重みを生成してから実行）
-PYTHONPATH=. .venv/bin/python -m experiments.eval_perplexity
+# Step D: 基礎言語 PPL 検証 & OOD 10問比較
+# 16サイクル育成 Twin（セクション3の公開結果と同じ系統）を評価する場合は Step G の null_control_and_multiseed 実行後にパスを明示:
+PYTHONPATH=. .venv/bin/python -m experiments.eval_perplexity --twin-a runs/null_control_multiseed/seed_42/twin_A/plastic_weights.pt --twin-b runs/null_control_multiseed/seed_42/twin_B/plastic_weights.pt
+# 8サイクル twin_divergence 出力（runs/twin_divergence/）の定性 OOD 10問比較:
 PYTHONPATH=. .venv/bin/python -m experiments.ood_qualitative
 
 # Step E: 公開用グラフ（assets/*.png）の再生成（追跡済みの results/*.json から直接描画可能）

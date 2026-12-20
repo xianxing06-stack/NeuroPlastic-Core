@@ -476,10 +476,12 @@ def build_masked_utterance_tensors(
     ctx_ids = tokenizer.encode(context_text, add_special_tokens=False)
     utt_ids = tokenizer.encode(utterance_text, add_special_tokens=False)
 
-    if len(ctx_ids) > max_context_tokens:
-        ctx_ids = ctx_ids[-max_context_tokens:]
-    if len(utt_ids) > max_utterance_tokens:
-        utt_ids = utt_ids[:max_utterance_tokens]
+    max_ctx = max(1, int(max_context_tokens))
+    max_utt = max(1, int(max_utterance_tokens))
+    if len(ctx_ids) > max_ctx:
+        ctx_ids = ctx_ids[-max_ctx:]
+    if len(utt_ids) > max_utt:
+        utt_ids = utt_ids[:max_utt]
 
     # Ensure at least 1 context token so causal shift has a valid preceding position.
     if not ctx_ids:
@@ -563,7 +565,10 @@ def compute_reward_ce_loss(
         if float(w_sum.item()) > 1e-8:
             norm_w = shift_w / w_sum
         else:
-            norm_w = torch.full_like(token_nll, 1.0 / float(token_nll.numel()))
+            # All utterance tokens were explicitly masked to 0.0 (e.g., pure leading-format tokens):
+            # honor the zero mask strictly instead of falling back to uniform weights.
+            zero = logits.sum() * 0.0
+            return zero, {"raw_ce": 0.0, "weighted_loss": 0.0, "n_valid_tokens": 0}
     else:
         norm_w = torch.full_like(token_nll, 1.0 / float(token_nll.numel()))
 
@@ -901,12 +906,14 @@ class SalienceReplayBuffer:
         )
 
     def to_serializable(self) -> dict[str, Any]:
+        version, state_tuple, gauss = self._res_rng.getstate()
         return {
             "short_term": [self._item_to_dict(it) for it in self._short_term],
             "long_term": [
                 {"key": float(k), "item": self._item_to_dict(it)} for k, it in self._long_term
             ],
             "total_seen": int(self._total_seen),
+            "res_rng_state": [version, list(state_tuple), gauss],
         }
 
     def load_serializable(self, data: list[dict[str, Any]] | dict[str, Any]) -> None:
@@ -926,3 +933,6 @@ class SalienceReplayBuffer:
                 if isinstance(entry, dict) and "item" in entry:
                     self._long_term.append((float(entry.get("key", 0.5)), self._dict_to_item(entry["item"])))
             self._total_seen = int(data.get("total_seen", len(self._short_term) + len(self._long_term)))
+            res_rng_saved = data.get("res_rng_state")
+            if isinstance(res_rng_saved, list) and len(res_rng_saved) == 3:
+                self._res_rng.setstate((int(res_rng_saved[0]), tuple(res_rng_saved[1]), res_rng_saved[2]))

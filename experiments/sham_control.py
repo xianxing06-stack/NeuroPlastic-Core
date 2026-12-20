@@ -4,12 +4,14 @@ Tests whether observed personality divergence (`g = +1.48`, Action-Subspace JS `
 is truly caused by semantic environmental reward gradients rather than update volume,
 gradient variance, or optimizer drift.
 
-Uses the EXACT same architecture, hyperparams (`lr_slow=3.0e-5`, 16 cycles, Top-128 KL,
-adaptive KL brake, Advantage EMA, format-token reward=0.0 + local Base-KL 2.5x,
-persistent AdamW, 2-tier reservoir), and identical `[event ...]` streams as `null_control_and_multiseed.py`,
-EXCEPT a deterministic Rademacher sign flip (`+/- 1`, p=0.5) is applied to the raw reward
-before neuromodulation/advantage updates so environmental polarity is destroyed while
-gradient magnitude and step counts remain matched.
+Uses the same architecture, initial environment configuration, and hyperparams
+(`lr_slow=3.0e-5`, 16 cycles, Top-128 KL, adaptive KL brake, Advantage EMA,
+format-token reward=0.0 + local Base-KL 2.5x, persistent AdamW, 2-tier reservoir)
+as `null_control_and_multiseed.py`, EXCEPT a deterministic Rademacher sign flip
+(`+/- 1`, p=0.5, shared per-seed sequence across A/B) is applied to the raw reward
+before neuromodulation/advantage updates so environmental polarity is destroyed
+(note: because `SurvivalEnv` is closed-loop, altered utterances naturally cause
+subsequent event histories to diverge from the real-reward run).
 
 Writes `results/sham_control.json` and `results/sham_control.md`.
 """
@@ -110,7 +112,7 @@ def run_sham_control(
         lps: dict[str, Any] = {}
         act_lps: dict[str, Any] = {}
 
-        for twin_key, env_mode, salt in (("sham_A", "A", 11), ("sham_B", "B", 29)):
+        for twin_key, env_mode in (("sham_A", "A"), ("sham_B", "B")):
             set_global_seed(seed)
             controller.reset_plastic_layers(seed=seed)
 
@@ -142,7 +144,7 @@ def run_sham_control(
                     adaptive_kl_base=True,
                 ),
             )
-            sham_nm = ShamSignFlipNeuromodulator(seed=seed * 131 + salt)
+            sham_nm = ShamSignFlipNeuromodulator(seed=seed * 131)
             org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg, neuromodulator=sham_nm)
             env = SurvivalEnv(mode=env_mode, seed=seed, reward_mode=reward_mode)  # type: ignore[arg-type]
 

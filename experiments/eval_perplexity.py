@@ -121,7 +121,9 @@ def evaluate_corpus_ppl(
         pad_id = getattr(tokenizer, "eos_token_id", 0) or 0
     pad_id = int(pad_id)
 
-    encoded = [tokenizer.encode(t, add_special_tokens=False)[:max_seq_tokens] for t in texts]
+    raw_encoded = [tokenizer.encode(t, add_special_tokens=False) for t in texts]
+    truncated_passages = sum(1 for seq in raw_encoded if len(seq) > max_seq_tokens)
+    encoded = [seq[:max_seq_tokens] for seq in raw_encoded]
     encoded = [seq for seq in encoded if len(seq) >= 2]
     encoded.sort(key=len)
 
@@ -163,6 +165,8 @@ def evaluate_corpus_ppl(
         "perplexity": round(math.exp(min(20.0, mean_nll)), 4),
         "tokens": int(total_tokens),
         "passages": len(texts),
+        "max_seq_tokens": int(max_seq_tokens),
+        "truncated_passages": int(truncated_passages),
     }
 
 
@@ -259,6 +263,19 @@ def run_perplexity_eval(
             "twin_A": twin_a_weights,
             "twin_B": twin_b_weights,
         },
+        "wikitext2_protocol": (
+            {
+                "dataset": "Salesforce/wikitext",
+                "config": "wikitext-2-raw-v1",
+                "split": "test",
+                "max_passages": int(wikitext2_passages),
+                "min_chars": 80,
+                "exclude_header_prefix": "=",
+                "max_seq_tokens": 384,
+            }
+            if wt2_texts
+            else None
+        ),
         "results": {
             "base": base_res,
             "twin_A": twin_a_res,
@@ -290,8 +307,14 @@ def _render_markdown(report: dict[str, Any]) -> str:
     ]
     if has_wt2:
         wt = r["base"]["wikitext2_test"]
+        trunc_info = (
+            f", max {wt.get('max_seq_tokens', 384)} tokens/passage, {wt.get('truncated_passages', 0)} truncated"
+            if "max_seq_tokens" in wt
+            else ""
+        )
         lines.append(
-            f"- **Standard Public Dataset**: `Salesforce/wikitext` (`wikitext-2-raw-v1`, test split, first {wt['passages']} passages, {wt['tokens']} tokens)."
+            f"- **Standard Public Dataset**: `Salesforce/wikitext` (`wikitext-2-raw-v1`, test split, "
+            f"first {wt['passages']} non-header passages >= 80 chars, {wt['tokens']} tokens{trunc_info})."
         )
     lines.extend([""])
     if has_wt2:
