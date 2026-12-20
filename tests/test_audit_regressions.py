@@ -287,6 +287,20 @@ def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
     org3 = NeuroPlasticOrganism(ctrl3, tok3, probe_eval3, cfg_explicit_48)
     assert org3.sleep_consolidator.config.max_utterance_tokens == 48
 
+    # Post-init attribute assignment to the default value (48) MUST also be treated as explicit!
+    _, tok4, ctrl4, probe_eval4 = _make_toy_setup()
+    sc_post = SleepConfig()
+    sc_post.max_utterance_tokens = 48
+    cfg_post_48 = OrganismConfig(
+        agent_id="sync-post48-test",
+        run_dir=str(tmp_path / "sync_post48_org"),
+        max_context_tokens=256,
+        max_utterance_tokens=64,
+        sleep_config=sc_post,
+    )
+    org4 = NeuroPlasticOrganism(ctrl4, tok4, probe_eval4, cfg_post_48)
+    assert org4.sleep_consolidator.config.max_utterance_tokens == 48
+
     # Zero/negative token limits must fail fast at init
     with pytest.raises(ValueError, match="token limits"):
         SleepConsolidator(SleepConfig(max_utterance_tokens=0))
@@ -325,6 +339,7 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
             "model_name": "Qwen/Qwen3-1.7B-Base",
             "reward_mode": "dense",
             "env_mode": "A",
+            "dense_reward": True,
             "plastic_config": PlasticConfig().to_dict(),
         },
         "config": full_cfg,
@@ -354,10 +369,16 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
         ("model_name", "Qwen/Qwen3-1.7B"),
         ("reward_mode", "embedding"),
         ("env_mode", "B"),
+        ("dense_reward", False),
     ):
         mut_p = {**good_state, "provenance": {**good_state["provenance"], pkey: bad_p}}
         ok_p, reason_p = _validate_reusable_state(mut_p, **common_kw)
         assert ok_p is False and pkey in reason_p
+    # Extra provenance keys (e.g. sham_control=True or arbitrary extra metadata) MUST be rejected
+    for extra_key, extra_val in (("sham_control", True), ("extra", 123)):
+        mut_extra = {**good_state, "provenance": {**good_state["provenance"], extra_key: extra_val}}
+        ok_ex, reason_ex = _validate_reusable_state(mut_extra, **common_kw)
+        assert ok_ex is False and extra_key in reason_ex
     bad_pc = {
         **good_state,
         "provenance": {
@@ -646,3 +667,33 @@ def test_resume_full_config_provenance_and_legacy_sidecar_crash_recovery(tmp_pat
     ok_kw2 = {**base_kw, "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True)}
     org_r2 = NeuroPlasticOrganism(c_r2, t_r2, p_r2, OrganismConfig(**ok_kw2))
     assert org_r2.state["heartbeat"] == 6 and org_r2.state["sleep_cycle"] == 1
+
+    # 4) Deleting `provenance` from state.json MUST NOT bypass provenance verification on resume
+    import json
+
+    st_file = run_dir / "state.json"
+    st_data = json.loads(st_file.read_text(encoding="utf-8"))
+    st_data.pop("provenance", None)
+    st_file.write_text(json.dumps(st_data), encoding="utf-8")
+    _, t_np, c_np, p_np = _make_toy_setup()
+    with pytest.raises(ValueError, match="provenance"):
+        NeuroPlasticOrganism(c_np, t_np, p_np, OrganismConfig(**ok_kw2))
+
+
+def test_git_commit_short_marks_dirty_working_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Round5-#4: `get_git_commit_short()` distinguishes clean HEAD vs dirty working tree."""
+    import subprocess
+
+    from core.plastic_layer import get_git_commit_short
+
+    def _fake_clean(cmd: list[str], **kwargs: Any) -> str:
+        return "abc1234\n" if "rev-parse" in cmd else ""
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_clean)
+    assert get_git_commit_short() == "abc1234"
+
+    def _fake_dirty(cmd: list[str], **kwargs: Any) -> str:
+        return "abc1234\n" if "rev-parse" in cmd else " M core/lifecycle.py\n"
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_dirty)
+    assert get_git_commit_short() == "abc1234-dirty"

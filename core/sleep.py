@@ -220,7 +220,17 @@ class SleepConfig:
                 if name in kwargs or len(args) > idx:
                     explicit.add(name)
         object.__setattr__(obj, "_explicit_token_fields", frozenset(explicit))
+        object.__setattr__(obj, "_init_done", False)
         return obj
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_init_done", True)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        if getattr(self, "_init_done", False) and name in ("max_context_tokens", "max_utterance_tokens"):
+            cur = getattr(self, "_explicit_token_fields", frozenset())
+            object.__setattr__(self, "_explicit_token_fields", cur | {name})
 
 
 class SleepConsolidator:

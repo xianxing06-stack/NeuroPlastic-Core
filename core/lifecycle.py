@@ -380,18 +380,17 @@ class NeuroPlasticOrganism:
                 f"Resume config mismatch for '{self.config.agent_id}': {'; '.join(cfg_diffs)}"
             )
 
-        if "provenance" in self.state:
-            saved_prov = self.state["provenance"]
-            if not isinstance(saved_prov, dict):
-                raise ValueError(
-                    f"Resume provenance invalid for '{self.config.agent_id}': expected dict, got {type(saved_prov).__name__}."
-                )
-            cur_prov = self._build_provenance()
-            prov_diffs = diff_config_dicts(saved_prov, cur_prov, strict_keys=True)
-            if prov_diffs:
-                raise ValueError(
-                    f"Resume provenance mismatch for '{self.config.agent_id}': {'; '.join(prov_diffs)}"
-                )
+        saved_prov = self.state.get("provenance")
+        if not isinstance(saved_prov, dict):
+            raise ValueError(
+                f"Resume provenance invalid for '{self.config.agent_id}': missing or non-dict provenance block in state.json."
+            )
+        cur_prov = self._build_provenance()
+        prov_diffs = diff_config_dicts(saved_prov, cur_prov, strict_keys=True)
+        if prov_diffs:
+            raise ValueError(
+                f"Resume provenance mismatch for '{self.config.agent_id}': {'; '.join(prov_diffs)}"
+            )
 
     def _initialize_or_resume(self) -> None:
         if self.state_path.exists():

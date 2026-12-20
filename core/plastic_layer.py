@@ -39,16 +39,24 @@ TrainStage = Literal["awake", "sleep", "none"]
 
 
 def get_git_commit_short() -> str:
-    """Return short HEAD commit SHA for provenance stamping, or 'unknown' if unavailable."""
+    """Return short HEAD commit SHA (suffixed with '-dirty' if working tree has uncommitted edits), or 'unknown'."""
     try:
         repo_root = Path(__file__).resolve().parent.parent
-        out = subprocess.check_output(
+        sha = subprocess.check_output(
             ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"],
             stderr=subprocess.DEVNULL,
             timeout=2,
             text=True,
         ).strip()
-        return out or "unknown"
+        if not sha:
+            return "unknown"
+        dirty = subprocess.check_output(
+            ["git", "-C", str(repo_root), "status", "--porcelain", "--untracked-files=no"],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            text=True,
+        ).strip()
+        return f"{sha}-dirty" if dirty else sha
     except Exception:
         return "unknown"
 

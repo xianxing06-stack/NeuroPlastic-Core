@@ -92,6 +92,7 @@ def _validate_reusable_state(
     model_name: str | None = None,
     reward_mode: str | None = None,
     env_mode: str | None = None,
+    dense_reward: bool | None = None,
     kl_prev_weight: float = 0.35,
     kl_base_weight: float = 0.15,
     enable_kl_anchors: bool = True,
@@ -127,22 +128,34 @@ def _validate_reusable_state(
         return False, f"heartbeat mismatch ({saved_state.get('heartbeat')} != {expected_hb})"
 
     prov = saved_state.get("provenance")
-    if model_name is not None or reward_mode is not None or env_mode is not None or expected_plastic_config is not None:
+    if (
+        expected_config is not None
+        or model_name is not None
+        or reward_mode is not None
+        or env_mode is not None
+        or dense_reward is not None
+        or expected_plastic_config is not None
+    ):
         if not isinstance(prov, dict):
             return False, "missing provenance block in state.json (cannot verify model/reward/env/plastic identity)"
-        if model_name is not None and str(prov.get("model_name", "")) != str(model_name):
-            return False, f"model_name mismatch ({prov.get('model_name')!r} != {model_name!r})"
-        if reward_mode is not None and str(prov.get("reward_mode", "")) != str(reward_mode):
-            return False, f"reward_mode mismatch ({prov.get('reward_mode')!r} != {reward_mode!r})"
-        if env_mode is not None and str(prov.get("env_mode", "")) != str(env_mode):
-            return False, f"env_mode mismatch ({prov.get('env_mode')!r} != {env_mode!r})"
+        expected_prov: dict[str, Any] = (
+            dict(expected_config.provenance) if expected_config is not None else {}
+        )
+        if model_name is not None:
+            expected_prov["model_name"] = str(model_name)
+        if reward_mode is not None:
+            expected_prov["reward_mode"] = str(reward_mode)
+        if env_mode is not None:
+            expected_prov["env_mode"] = str(env_mode)
+        if dense_reward is not None:
+            expected_prov["dense_reward"] = bool(dense_reward)
+        elif expected_config is None and reward_mode is not None:
+            expected_prov["dense_reward"] = bool(reward_mode != "sparse")
         exp_pc = expected_plastic_config if expected_plastic_config is not None else PlasticConfig().to_dict()
-        saved_pc = prov.get("plastic_config")
-        if not isinstance(saved_pc, dict):
-            return False, "missing provenance.plastic_config block in state.json"
-        pc_diffs = diff_config_dicts(saved_pc, exp_pc, strict_keys=True, prefix="plastic_config.")
-        if pc_diffs:
-            return False, f"provenance mismatch ({'; '.join(pc_diffs)})"
+        expected_prov["plastic_config"] = exp_pc
+        prov_diffs = diff_config_dicts(prov, expected_prov, strict_keys=True, prefix="provenance.")
+        if prov_diffs:
+            return False, f"provenance mismatch ({'; '.join(prov_diffs)})"
 
     cfg = saved_state.get("config")
     if not isinstance(cfg, dict):
@@ -334,6 +347,7 @@ def _evaluate_model_arm(
                     model_name=model_name,
                     reward_mode=reward_mode,
                     env_mode=env_mode,
+                    dense_reward=bool(dense_reward),
                     expected_config=target_cfg,
                     expected_plastic_config=controller.config.to_dict(),
                 )
@@ -351,19 +365,31 @@ def _evaluate_model_arm(
                 loaded_meta = controller.load_plastic_state(reused_path)
                 state_hb = int(saved_state.get("heartbeat", -1))
                 state_sc = int(saved_state.get("sleep_cycle", -1))
+                state_agent = saved_state.get("agent_id")
                 meta_hb = loaded_meta.get("heartbeat") if isinstance(loaded_meta, dict) else None
                 meta_sc = loaded_meta.get("sleep_cycle") if isinstance(loaded_meta, dict) else None
+                meta_agent = loaded_meta.get("agent_id") if isinstance(loaded_meta, dict) else None
+                agent_mismatch = (
+                    not isinstance(state_agent, str)
+                    or not state_agent.strip()
+                    or not isinstance(meta_agent, str)
+                    or meta_agent != state_agent
+                )
                 if (
                     isinstance(meta_hb, bool)
                     or isinstance(meta_sc, bool)
                     or not isinstance(meta_hb, int)
                     or not isinstance(meta_sc, int)
+                    or meta_hb < 0
+                    or meta_sc < 0
                     or meta_hb != state_hb
                     or meta_sc != state_sc
+                    or agent_mismatch
                 ):
                     print(
                         f"  [{arm_key}][s={seed}][{twin_key}] refusing weight reuse "
-                        f"(weights metadata hb={meta_hb}/sc={meta_sc} != state.json hb={state_hb}/sc={state_sc}); training fresh.",
+                        f"(weights metadata agent={meta_agent!r}/hb={meta_hb}/sc={meta_sc} != "
+                        f"state.json agent={state_agent!r}/hb={state_hb}/sc={state_sc}); training fresh.",
                         flush=True,
                     )
                     can_reuse = False
