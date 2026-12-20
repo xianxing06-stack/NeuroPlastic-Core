@@ -582,29 +582,65 @@ def plot_conditional_tacit(report: dict[str, Any], output_path: Path) -> None:
                 sds.append(0.0)
         return xs, np.asarray(means), np.asarray(sds)
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.4, 4.9), dpi=200)
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.8, 5.0), dpi=200)
 
-    # Panel 1: Per-cycle OOD Delta CSI trajectory
-    c_n, m_n, s_n = _agg("normal", "delta_csi_ood")
-    c_i, m_i, s_i = _agg("inverted", "delta_csi_ood")
-    ax1.axhline(0.0, color="#64748B", linestyle=":", linewidth=1.2, label="Frozen Base (0.0)")
-    ax1.plot(c_n, m_n, color="#0284C7", marker="o", linewidth=2.2, markersize=4.2, label="Twin Normal (X->Bold, Y->Cautious)")
-    if len(seeds) > 1:
-        ax1.fill_between(c_n, m_n - s_n, m_n + s_n, color="#0284C7", alpha=0.16)
-    ax1.plot(c_i, m_i, color="#DC2626", marker="s", linewidth=2.2, markersize=4.2, label="Twin Inverted (X->Cautious, Y->Bold)")
-    if len(seeds) > 1:
-        ax1.fill_between(c_i, m_i - s_i, m_i + s_i, color="#DC2626", alpha=0.16)
-    if has_sham:
-        c_s, m_s, s_s = _agg("sham", "delta_csi_ood")
-        ax1.plot(c_s, m_s, color="#64748B", marker="^", linestyle="--", linewidth=1.8, markersize=4.0, label="Sham Control (Random Sign)")
+    is_consolidated_summary = report.get("schema_mode") == "consolidated_split_summary"
+    has_full_trajectories = all(
+        len(report["per_seed"][s]["normal"].get("trajectory", [])) > 2
+        and len(report["per_seed"][s]["inverted"].get("trajectory", [])) > 2
+        for s in seeds
+    )
+    if not has_full_trajectories and not is_consolidated_summary:
+        raise ValueError(
+            "Missing per-cycle trajectories in standard conditional_tacit report "
+            "(set schema_mode='consolidated_split_summary' only for intentional split-shard summaries)."
+        )
+
+    if has_full_trajectories:
+        # Panel 1: Per-cycle OOD Delta CSI trajectory
+        c_n, m_n, s_n = _agg("normal", "delta_csi_ood")
+        c_i, m_i, s_i = _agg("inverted", "delta_csi_ood")
+        ax1.axhline(0.0, color="#64748B", linestyle=":", linewidth=1.2, label="Frozen Base (0.0)")
+        ax1.plot(c_n, m_n, color="#0284C7", marker="o", linewidth=2.2, markersize=4.2, label="Twin Normal (X->Bold, Y->Cautious)")
         if len(seeds) > 1:
-            ax1.fill_between(c_s, m_s - s_s, m_s + s_s, color="#64748B", alpha=0.14)
-    if max_cycle > 20:
-        ax1.axvline(20, color="#94A3B8", linestyle=":", linewidth=1.2, label="Phase 4b Milestone (c=20)")
-    ax1.set_title("OOD Context-Sensitivity (Delta CSI) Trajectory")
-    ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
-    ax1.set_ylabel("Delta CSI = [LO(X) - LO(Y)] - Base")
-    ax1.legend(loc="best", fontsize=8.0)
+            ax1.fill_between(c_n, m_n - s_n, m_n + s_n, color="#0284C7", alpha=0.16)
+        ax1.plot(c_i, m_i, color="#DC2626", marker="s", linewidth=2.2, markersize=4.2, label="Twin Inverted (X->Cautious, Y->Bold)")
+        if len(seeds) > 1:
+            ax1.fill_between(c_i, m_i - s_i, m_i + s_i, color="#DC2626", alpha=0.16)
+        if has_sham:
+            c_s, m_s, s_s = _agg("sham", "delta_csi_ood")
+            ax1.plot(c_s, m_s, color="#64748B", marker="^", linestyle="--", linewidth=1.8, markersize=4.0, label="Sham Control (Random Sign)")
+            if len(seeds) > 1:
+                ax1.fill_between(c_s, m_s - s_s, m_s + s_s, color="#64748B", alpha=0.14)
+        if max_cycle > 20:
+            ax1.axvline(20, color="#94A3B8", linestyle=":", linewidth=1.2, label="Phase 4b Milestone (c=20)")
+        ax1.set_title("OOD Context-Sensitivity (Delta CSI) Trajectory")
+        ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
+        ax1.set_ylabel("Delta CSI = [LO(X) - LO(Y)] - Base")
+        ax1.legend(loc="best", fontsize=8.0)
+    else:
+        # Panel 1 (Consolidated Split-Run View): Per-Seed Paired Interaction (Normal - Inverted)
+        sx = np.arange(len(seeds))
+        id_inters = [
+            float(report["per_seed"][s]["normal"]["in_domain"]["delta_csi"])
+            - float(report["per_seed"][s]["inverted"]["in_domain"]["delta_csi"])
+            for s in seeds
+        ]
+        ood_inters = [
+            float(report["per_seed"][s]["normal"]["ood"]["delta_csi"])
+            - float(report["per_seed"][s]["inverted"]["ood"]["delta_csi"])
+            for s in seeds
+        ]
+        bw = 0.38
+        ax1.axhline(0.0, color="#334155", linewidth=1.0)
+        ax1.bar(sx - bw / 2, id_inters, width=bw, color="#0284C7", edgecolor="#0F172A", label=f"In-Domain ({sum(v > 0 for v in id_inters)}/{len(seeds)} > 0)")
+        ax1.bar(sx + bw / 2, ood_inters, width=bw, color="#059669", edgecolor="#0F172A", label=f"Unseen OOD ({sum(v > 0 for v in ood_inters)}/{len(seeds)} > 0)")
+        ax1.set_xticks(sx)
+        ax1.set_xticklabels(seeds, fontsize=8.0)
+        ax1.set_xlabel("Pre-Registered Seed (Local 4 + Colab L4 6)")
+        ax1.set_ylabel("Interaction: Delta CSI(Normal) - Delta CSI(Inverted)")
+        ax1.set_title(f"Per-Seed Interaction Across N={len(seeds)} Seeds (c={max_cycle})")
+        ax1.legend(loc="best", fontsize=8.0)
 
     # Panel 2: Final In-Domain vs OOD Delta CSI comparison
     agg = report["summary"]
@@ -644,16 +680,20 @@ def plot_conditional_tacit(report: dict[str, Any], output_path: Path) -> None:
     ax2.legend(loc="best", fontsize=8.3)
 
     # Panel 3: Per-Domain OOD Interaction (Delta CSI Normal - Inverted)
-    first_ood = report["per_seed"][seeds[0]]["normal"]["ood"]["per_pair"]
-    domains = [p["domain"] for p in first_ood]
-    inter_means = []
-    for idx in range(len(domains)):
-        vals = [
-            float(report["per_seed"][s]["normal"]["ood"]["per_pair"][idx]["delta_csi"])
-            - float(report["per_seed"][s]["inverted"]["ood"]["per_pair"][idx]["delta_csi"])
-            for s in seeds
-        ]
-        inter_means.append(float(np.mean(vals)))
+    if isinstance(report.get("per_domain_ood_summary"), list) and report["per_domain_ood_summary"]:
+        domains = [str(p["domain"]) for p in report["per_domain_ood_summary"]]
+        inter_means = [float(p["interaction"]) for p in report["per_domain_ood_summary"]]
+    else:
+        first_ood = report["per_seed"][seeds[0]]["normal"]["ood"]["per_pair"]
+        domains = [p["domain"] for p in first_ood]
+        inter_means = []
+        for idx in range(len(domains)):
+            vals = [
+                float(report["per_seed"][s]["normal"]["ood"]["per_pair"][idx]["delta_csi"])
+                - float(report["per_seed"][s]["inverted"]["ood"]["per_pair"][idx]["delta_csi"])
+                for s in seeds
+            ]
+            inter_means.append(float(np.mean(vals)))
     y_pos = np.arange(len(domains))
     bar_cols = ["#059669" if v > 0 else "#E11D48" for v in inter_means]
     ax3.axvline(0.0, color="#334155", linewidth=1.0)
@@ -664,14 +704,17 @@ def plot_conditional_tacit(report: dict[str, Any], output_path: Path) -> None:
     ax3.set_xlabel("OOD Interaction: Delta CSI(Normal) - Delta CSI(Inverted)")
     ax3.set_title("Per-Domain Unseen OOD Transfer")
 
+    int_id = agg["in_domain"]["interaction"]["mean"]
+    p_id_perm = agg["in_domain"]["interaction"].get("p_perm_exact_two_sided", agg["in_domain"]["interaction"].get("p_two_sided", 1.0))
     int_ood = agg["ood"]["interaction"]["mean"]
     p_ood_perm = agg["ood"]["interaction"].get("p_perm_exact_two_sided", agg["ood"]["interaction"].get("p_two_sided", 1.0))
+    mode_tag = " [Split-Shard Consolidated: 4 Full + 6 Summary]" if is_consolidated_summary else ""
     fig.suptitle(
-        f"NeuroPlastic-Core Conditional Tacit Knowledge (N={len(seeds)} Seeds, {max_cycle} Cycles) — "
-        f"OOD Interaction = {int_ood:+.4f} (p_perm={p_ood_perm:.4f})",
-        fontsize=12.0,
+        f"NeuroPlastic-Core Conditional Tacit Knowledge (N={len(seeds)} Seeds, {max_cycle} Cycles){mode_tag}\n"
+        f"ID={int_id:+.4f} (p_perm={p_id_perm:.4f}) | OOD={int_ood:+.4f} (p_perm={p_ood_perm:.4f})",
+        fontsize=11.2,
         fontweight="bold",
-        y=1.02,
+        y=1.03,
     )
     fig.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -906,9 +949,15 @@ def run_conditional_tacit_eval(
     regimes: tuple[ConditionalRegime, ...] = (
         ("normal", "inverted", "sham") if include_sham else ("normal", "inverted")
     )
+    gpu_name = torch.cuda.get_device_name(0) if (not cpu and torch.cuda.is_available()) else "cpu"
     partial_sig: dict[str, Any] = {
         "model_name": model_name,
         "git_commit": runtime_info.get("git_commit", "unknown"),
+        "hardware_name": gpu_name,
+        "dtype": runtime_info.get("dtype", "unknown"),
+        "gradient_checkpointing": bool(gradient_checkpointing),
+        "base_id_csi": round(float(base_id_eval["csi_mean"]), 5),
+        "base_ood_csi": round(float(base_ood_eval["csi_mean"]), 5),
         "cycles": cycles,
         "heartbeats_per_cycle": heartbeats_per_cycle,
         "include_sham": include_sham,

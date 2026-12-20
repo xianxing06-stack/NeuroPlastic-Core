@@ -244,9 +244,16 @@ def test_phase4c_extended_stats_holm_milestone_and_partial_resume(tmp_path) -> N
     assert ms20["ood"]["normal_minus_sham"]["mean"] == pytest.approx(0.105)
 
     ppath = tmp_path / "partial_progress.json"
-    sig = {"cycles": 28, "lr_slow": 4.5e-5, "git_commit": "abc1234"}
+    sig = {
+        "cycles": 28,
+        "lr_slow": 4.5e-5,
+        "git_commit": "abc1234",
+        "hardware_name": "RTX 3050",
+        "gradient_checkpointing": True,
+    }
     _save_partial_progress(ppath, sig, per_seed)
     loaded_ok = _load_valid_partial_progress(ppath, sig)
     assert set(loaded_ok.keys()) == {"42", "100"}
-    loaded_bad = _load_valid_partial_progress(ppath, {**sig, "cycles": 20})
-    assert loaded_bad == {}
+    assert _load_valid_partial_progress(ppath, {**sig, "cycles": 20}) == {}
+    assert _load_valid_partial_progress(ppath, {**sig, "hardware_name": "NVIDIA L4"}) == {}
+    assert _load_valid_partial_progress(ppath, {**sig, "gradient_checkpointing": False}) == {}

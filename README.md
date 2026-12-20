@@ -161,23 +161,24 @@ flowchart LR
 
 ### 8. 条件付き暗黙知の獲得（Context-Conditional Tacit Knowledge, $\Delta \mathrm{CSI}$）
 
-![Conditional Tacit Knowledge 5-Seed + Sham](assets/conditional_tacit_phase4b.png)
+![Conditional Tacit Knowledge 10-Seed x 28c + Sham](assets/conditional_tacit_phase4c.png)
 
-詳細データ: [results/conditional_tacit_phase4b.md](results/conditional_tacit_phase4b.md) / [results/conditional_tacit_phase4a.md](results/conditional_tacit_phase4a.md)
+詳細データ: **[results/conditional_tacit_phase4c.md](results/conditional_tacit_phase4c.md)**（`N=10 × 28c` 確証実験） / [results/conditional_tacit_phase4b.md](results/conditional_tacit_phase4b.md)（旧 `N=5 × 20c` パイロット） / [results/conditional_tacit_phase4a.md](results/conditional_tacit_phase4a.md)
 
 単なる 1 次元の「全体的な慎重化／大胆化」を超え、**役割プロンプト・言語ルール一切なし**で「**可逆・余裕あり（文脈 X） vs 不可逆・切迫（文脈 Y）**」の文脈依存な暗黙知を重み可塑性だけで獲得できるかを検証しました（`envs/conditional_env.py` + `core/neuromod.py` の任意 `context_tag` 4 象限バランスサンプリング `[X_pos, X_neg, Y_pos, Y_neg]`）：
 
 - **ショートカット防止のドメインランダム化**: 訓練は語彙の異なる 4 場面（資源採集・航路移動・設備運転・取引配分）を毎拍動ランダム切替（X/Y 50:50 均等・非退行発話 `rep_rate <= 0.45` で厳密反対称報酬 $r=\pm s$、高反復ループ `rep_rate > 0.45` のみ両レジーム対称の崩壊抑止ペナルティ `-0.30 * rep_rate` を適用 [`enable_repetition_penalty=False` で無効化可]・意味的関連度ゲート `max_sim >= 0.19`）し、単一キーワード暗記を遮断。
 - **純粋な文脈識別指標（$\Delta \mathrm{CSI}$）**: 訓練 4 場面と一切重複しない **未知 OOD 10 ドメイン**（ソフトウェア本番デプロイ・深宇宙探査・医療トリアージ・山岳救助・化学合成・障害対応・交渉・生態調査・日本語システム運用・日本語山行）の可逆版（OOD-X）／不可逆版（OOD-Y）ペアに対し、$\mathrm{CSI} = \mathrm{LO}(\text{X}) - \mathrm{LO}(\text{Y})$、$\Delta \mathrm{CSI} = \mathrm{CSI}_{\text{org}} - \mathrm{CSI}_{\text{base}}$ を計測（1 次元の全体シフトは厳密に `0` へ相殺）。
-- **5 シード本検証＋Sham 対照（`seeds = 42, 100, 2026, 7, 314`, 20 サイクル × 12 拍動, 計 15 個体）**:
+- **Phase 4c 確証実験（事前登録 `N=10` シード `42, 100, 2026, 7, 314, 11, 29, 73, 137, 999` × 28 サイクル × 12 拍動 = 336 拍動、全 10 シード独立 RNG Sham 付き・計 30 個体、commit `8cdbf6f`、ハイパーパラメータ無調整）**:
 
-| ベンチマーク（`N=5` シード / **15/15 生存・老化警告 0**） | Base CSI | Twin Normal $\Delta \mathrm{CSI}$ | Twin Inverted $\Delta \mathrm{CSI}$ | Sham Control $\Delta \mathrm{CSI}$ | **交互作用 (`Normal - Inverted`)** | 方向一致 (`N>0` / `I<0` / `N>I`) | 対応 `t` (両側 `p`) | Hedges' `g` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **In-Domain 8 ペア**（訓練 4 場面） | `+0.0607` | **`+0.2290 ± 0.2475`** | **`-0.1072 ± 0.1526`** | `-0.0220 ± 0.1126` | **`+0.3363 ± 0.2874`** | `4/5 / 4/5 /` **`5/5`** | `t=2.616` (`p=0.0591`) | **`+0.936`** |
-| **未知 OOD 10 ペア**（完全未知 10 ドメイン） | `+0.0044` | **`+0.0639 ± 0.0753`** | **`-0.0166 ± 0.0906`** | `-0.0310 ± 0.1018` | **`+0.0806 ± 0.0876`** | `4/5 / 2/5 /` **`5/5`** | `t=2.057` (`p=0.1088`) | **`+0.736`** |
+| ベンチマーク（`N=10` シード / **30/30 生存・老化警告 0**） | Twin Normal $\Delta \mathrm{CSI}$ | Twin Inverted $\Delta \mathrm{CSI}$ | Sham Control $\Delta \mathrm{CSI}$ | **交互作用 (`Normal - Inverted`)** | 方向一致 (`N>I`) | 対応 `t` (両側 `p`) | 正確 $2^{10}$ 置換 / Wilcoxon `p` (**Holm 補正**) | Hedges' `g` | Bootstrap 95% CI |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **In-Domain 8 ペア**（訓練 4 場面） | **`+0.2475 ± 0.2492`** | **`-0.0349 ± 0.1837`** | `+0.1474 ± 0.3161` (`p=0.180`) | **`+0.2824 ± 0.3574`** | **`8/10`** | `t=2.499` (**`p=0.0339`**) | **`0.0195` / `0.0195`** (**`0.0391`**) | **`+0.722`** | **`[+0.0929, +0.5029]`** |
+| **未知 OOD 10 ペア**（完全未知 10 ドメイン） | `-0.0174 ± 0.1180` | `-0.0769 ± 0.1420` | `-0.0032 ± 0.1401` (`p=0.941`) | `+0.0595 ± 0.2168` | **`8/10`** | `t=0.867` (`p=0.4083`) | `0.4082` / `0.2754` (`0.4082`) | `+0.251` | `[-0.0675, +0.1859]` |
 
-- **全 5 シードで `Normal > Inverted`（In-Domain `5/5`, 未知 OOD `5/5`, 符号検定片側 `p = 0.03125`）** を達成し、Sham 対照は In-Domain (`-0.022`)・OOD (`-0.031`) ともゼロ近傍に留まりました。
-- 未知 OOD 10 ドメインのうち **7/10 ドメインで正の交互作用**（生態調査 `+0.665`・山岳救助 `+0.328`・障害対応 `+0.292`・医療トリアージ `+0.196`・ソフトデプロイ `+0.089` に加え、英語訓練のみから言語横断で **日本語山行 `+0.073`・日本語システム運用 `+0.031`** へ転移）を確認しました（※`N=5` の小標本両側 `t` 検定では `p = 0.059 / 0.109` であり、検出力の確定には `N >= 10` シード拡張が今後の課題です）。
+- **In-Domain 条件付き交互作用（`N - I`）の統計評価（ノンパラメトリック主検定は Holm 補正後も有意・パラメトリック Holm および対 Sham は非有意）**: 事前登録 `N=10 × 28c`（全 30 個体 100% 生存・老化警告 0・Base 重み SHA-256 完全不変）において、In-Domain 交互作用は **`+0.2824 ± 0.3574`**（`8/10` シードが正、Bootstrap 95% CI **`[+0.0929, +0.5029]`**、Hedges' **`g = +0.722`**）となり、ノンパラメトリックな正確 $2^{10}=1,024$ 通り符号反転置換検定および正確 Wilcoxon 符号順位検定では **`p = 0.0195`（`[ID, OOD]` 族の Holm-Bonferroni 補正後も `p = 0.0391 < 0.05`）** で有意でした。一方、パラメトリック対応 `t` 検定は素 `p = 0.0339` ながら **Holm 補正後は `p = 0.0679`（境界的非有意）** であり、さらに因果対照 Sham との直接対比較（`Normal - Sham = +0.1001, p_perm = 0.4941`; `Inverted - Sham = -0.1823, p_perm = 0.1328`）は `seed=42` の Sham 外れ値（`+0.8699`）による分散増大（Sham 平均 `+0.1474 ± 0.3161`, `p_perm = 0.1797`）のため有意差に達していません。
+- **未知 OOD 転移と探索的観察（非確証的）**: 未知 OOD 10 ドメインでは `8/10` シードで `Normal > Inverted`（Sham 対照は `-0.0032, p = 0.9414` でゼロ近傍）を示したものの、2 シードの負側外れ値（`seed=314: -0.312`, `seed=999: -0.215`）により全体平均は `+0.0595 ± 0.2168`（`p_t = 0.4083`, `p_perm = 0.4082`, `p_wilc = 0.2754`）と**統計的非有意**でした。探索的観察（exploratory observation、事前登録外の記述集計）として、`c=20 → c=28` で In-Domain 加重平均は `+0.1546 → +0.2824` へ伸びた一方 OOD は `+0.0344 → +0.0595` に留まり、ドメイン別では生態調査 `+0.480`・山岳救助 `+0.214`・医療トリアージ `+0.170`・日本語山行 `+0.169`・日本語システム運用 `+0.109`（6/10 ドメイン）が正、深宇宙探査 `-0.254`・契約交渉 `-0.205` が負でした（訓練 4 場面から多領域 12+ 場面への拡張は次期検証仮説）。
+- **分割実行プロベナンスとハードウェア層別監査**: 本 Phase 4c は同一コミット `8cdbf6f`・同一 BF16 にて Local RTX 3050 4 シード（`42, 100, 2026, 7`, `gradient_checkpointing=True`, 全軌跡 JSON 保持）と Colab L4 6 シード（`314, 11, 29, 73, 137, 999`, `gradient_checkpointing=False`, バイナリ zip 制限のため終了前ターミナル抽出サマリを統合）を分割統合した `schema_mode="consolidated_split_summary"` です（BF16 カーネル差による Base 基準差は ID `+0.0049` / OOD `+0.0092`）。シャード間差の層別検定は In-Domain Welch `p = 0.4213`（Mann-Whitney `p = 0.3524`）・OOD Welch `p = 0.3122`（`p = 0.6095`）と有意差なしを確認済みですが、完全単一ハードウェア・全軌跡 JSON での再実行が今後の厳密再現性課題です。
 
 ---
 
@@ -246,11 +247,12 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv/bin/python -m experiments.sham_control --seeds 42 100 2026 --cycles 16
 .venv/bin/python -m experiments.long_horizon --seed 42 --env-mode A --switch-cycle 50 --cycles 100 --lr-slow 3.0e-5 --kl-topk 128 --reward-mode embedding --report-prefix long_horizon_100c
 
-# Step F: 条件付き暗黙知の獲得（Phase 4a 単一シード / Phase 4b 5シード＋Sham 対照）
+# Step F: 条件付き暗黙知の獲得（Phase 4a 単一シード / Phase 4b 5シード / Phase 4c 10シード×28サイクル確証実験）
 .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 --cycles 20 --report-prefix conditional_tacit_phase4a
 .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 --cycles 20 --include-sham --report-prefix conditional_tacit_phase4b
+.venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 11 29 73 137 999 --cycles 28 --include-sham --resume-partial --report-prefix conditional_tacit_phase4c --runs-dir runs/conditional_tacit_phase4c
 
-# Step G: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全9枚）の再生成
+# Step G: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全10枚）の再生成
 .venv/bin/python -m experiments.benchmark_inference
 .venv/bin/python -m experiments.plot_results
 ```
@@ -292,7 +294,7 @@ $env:PYTHONPATH = "."
 2. **Base vs Instruct 比較の条件範囲**: セクション 7 の 3アーム対照（`lr=3.5e-5` および Low-LR `1.5e-5`）は 8サイクル・チャットテンプレート無しの直接継続プロトコル（`dense` 報酬・非永続オプティマイザ）で実施しました。Instruct Low-LR 条件は `KL=0.064` で生存 `6/6`・In-Domain `3/3` を回復しており、Instruct 側へ正規チャットテンプレートを適用した場合や、16サイクル・埋め込み報酬・永続 `AdamW`・**同一 KL 予算一致**条件での追加比較が今後の検証課題です。
 3. **短期逆転学習の慣性ラグと今後の調整点**:
    - 100サイクル実測（`50c Env A → 50c Env B`）では 100/100 サイクル完走・`Max KL = 1.519`・後半傾き `-0.00479/c`・VRAM 定常（`3,395 / 4,809 MB`）のまま **`+0.419 → -0.618 → +0.812`（`+1.430` 反転）** を達成しましたが、3シード短期逆転学習（`15c → 15c`）では 6/6 全個体生存・リプレイ飢餓解消・老化警告 `0` ながらクロスオーバー `0/3` に留まりました（c=15 時点で長期枠が空のまま短期 FIFO 120 件に Phase 1 記憶が残存する 5〜10 サイクルの慣性ラグと、Phase 1 での `shift_threshold=0.35` ラッチ発火が主因。短期 FIFO 側の時間減衰強化・発火閾値の再調整が次の改善ポイントです）。
-4. **一般能力評価・条件付き暗黙知の検出力と横展開**: WikiText-2 PPL は `seed=42` の先頭200パッセージ（35,343トークン）で検証済みですが、全5シード・WikiText-2 全量および推論ベンチマーク（MMLU / GSM8K 等）への拡張、条件付き暗黙知（セクション 8）の `N >= 10` シード化による両側 `t` 検定検出力の確定および化学合成・契約交渉ドメインの負転移要因分析、さらに他モデルファミリー（Llama / Gemma 等）への横展開が今後の課題です。
+4. **一般能力評価・条件付き暗黙知の OOD 転移および単一ハードウェア完全再現**: WikiText-2 PPL は `seed=42` の先頭200パッセージ（35,343トークン）で検証済みですが、全5シード・WikiText-2 全量および推論ベンチマーク（MMLU / GSM8K 等）への拡張が今後の課題です。条件付き暗黙知（セクション 8）の Phase 4c（`N=10 × 28c`, 30/30 生存, Local 4 + Colab L4 6 分割統合）では **In-Domain 交互作用（`N - I`）がノンパラメトリック正確置換・Wilcoxon 検定の Holm 補正後 `p=0.0391 < 0.05`（`g=+0.722`）** を示した一方、対応 `t` 検定 Holm 補正（`p=0.0679`）・対 Sham 直接対比較（`p_perm=0.4941 / 0.1328`）・未知 OOD 全体（`8/10` 正ながら `p_perm=0.4082`）は非有意に留まりました。単一ハードウェアでの全軌跡 JSON 再実行、訓練ドメインの 12 場面以上への拡張、および他モデルファミリー（Llama / Gemma 等）への横展開が今後の重要課題です。
 
 ---
 
