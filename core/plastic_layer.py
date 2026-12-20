@@ -39,7 +39,7 @@ TrainStage = Literal["awake", "sleep", "none"]
 
 
 def get_git_commit_short() -> str:
-    """Return short HEAD commit SHA (suffixed with '-dirty' if working tree has uncommitted edits), or 'unknown'."""
+    """Return short HEAD commit SHA (suffixed with '-dirty' on tracked edits or untracked code/config files), or 'unknown'."""
     try:
         repo_root = Path(__file__).resolve().parent.parent
         sha = subprocess.check_output(
@@ -50,13 +50,28 @@ def get_git_commit_short() -> str:
         ).strip()
         if not sha:
             return "unknown"
-        dirty = subprocess.check_output(
-            ["git", "-C", str(repo_root), "status", "--porcelain", "--untracked-files=no"],
+        status_out = subprocess.check_output(
+            ["git", "-c", "core.quotepath=false", "-C", str(repo_root), "status", "--porcelain", "--untracked-files=all"],
             stderr=subprocess.DEVNULL,
             timeout=2,
             text=True,
-        ).strip()
-        return f"{sha}-dirty" if dirty else sha
+        )
+        code_exts = (".py", ".toml", ".yml", ".yaml")
+        is_dirty = False
+        for line in status_out.splitlines():
+            if not line.strip():
+                continue
+            if line.startswith("?? "):
+                rel = line[3:].strip().strip('"').lower()
+                if rel.startswith(("runs/", "pytest-of-")):
+                    continue
+                if rel.endswith(code_exts):
+                    is_dirty = True
+                    break
+            else:
+                is_dirty = True
+                break
+        return f"{sha}-dirty" if is_dirty else sha
     except Exception:
         return "unknown"
 

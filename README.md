@@ -221,7 +221,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 ### 3. 全実験・グラフの再現
 
-*(以下は Linux/macOS 例。Windows PowerShell では `.venv\Scripts\python.exe` に置き換えてください。公開済みの歴史的 `results/*.json`（`results/perplexity_eval.json` を含む）は各フェーズ時点の原本成果物として未改変のまま保持しており、監査後に追加された `runtime.git_commit`（未コミット変更時は `-dirty` 付与）や `evaluation_protocol` は現行 `main` での新規再実行時に記録されます。コミット `9f1c527` 以降の監査硬化を含む現行 `main` で再実行した場合は細部の数値が変動し得ます)*
+*(以下は Linux/macOS 例。Windows PowerShell では `.venv\Scripts\python.exe` に置き換えてください。公開済みの歴史的 `results/*.json`（`results/perplexity_eval.json` を含む）は各フェーズ時点の原本成果物として未改変のまま保持しており、監査後に追加された `runtime.git_commit`（追跡ファイル変更または未追跡ソース `.py` 存在時は `-dirty` 付与）や `evaluation_protocol` は現行 `main` での新規再実行時に記録されます。また、安全側検証のため `provenance` / `agent_id` 導入前（コミット `a6b4089` 以前）の旧 `runs/` チェックポイントは resume / `--reuse-base-runs` で意図的に拒否されます。コミット `9f1c527` 以降の監査硬化を含む現行 `main` で再実行した場合は細部の数値が変動し得ます)*
 
 ```bash
 # Step A: 多シード再現性実験（3シード: 42, 100, 2026 / 軽量確認は --quick）

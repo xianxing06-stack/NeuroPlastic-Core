@@ -18,7 +18,7 @@ import inspect
 import math
 import random
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass
 from typing import Any, Callable
 
 import torch
@@ -182,6 +182,16 @@ def compute_effective_lr_slow(
     return base_lr
 
 
+class _ImplicitInt(int):
+    """Integer subclass equal to the public default (256 / 48) that marks an unset implicit default.
+
+    Preserves full `int` compatibility (`==`, `isinstance(..., int)`, JSON serialization) AND
+    survives `dataclasses.replace()`, `copy.copy()`, and `copy.deepcopy()` cleanly, whereas any
+    explicit `int` passed to `SleepConfig(...)`, `dataclasses.replace(..., max_utterance_tokens=48)`,
+    or assigned post-init (`sc.max_utterance_tokens = 48`) is a plain `int` (not `_ImplicitInt`).
+    """
+
+
 @dataclass
 class SleepConfig:
     """Hyperparameters for dual-KL sleep consolidation."""
@@ -195,8 +205,8 @@ class SleepConfig:
     max_replay_items: int = 24
     grad_accum_steps: int = 4
     neg_nll_cap: float = 6.0
-    max_context_tokens: int = 256
-    max_utterance_tokens: int = 48
+    max_context_tokens: int = _ImplicitInt(256)
+    max_utterance_tokens: int = _ImplicitInt(48)
     enable_kl_anchors: bool = True
     washout_factor: float = 0.20
     persist_optimizer: bool = True
@@ -210,27 +220,6 @@ class SleepConfig:
     leading_format_weight: float = 0.0
     leading_format_kl_boost: float = 2.5
     contrastive_pair_shuffle: bool = True
-
-    def __new__(cls, *args: Any, **kwargs: Any) -> SleepConfig:
-        obj = super().__new__(cls)
-        explicit: set[str] = set()
-        init_field_names = [f.name for f in fields(cls) if f.init]
-        for idx, name in enumerate(init_field_names):
-            if name in ("max_context_tokens", "max_utterance_tokens"):
-                if name in kwargs or len(args) > idx:
-                    explicit.add(name)
-        object.__setattr__(obj, "_explicit_token_fields", frozenset(explicit))
-        object.__setattr__(obj, "_init_done", False)
-        return obj
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "_init_done", True)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        super().__setattr__(name, value)
-        if getattr(self, "_init_done", False) and name in ("max_context_tokens", "max_utterance_tokens"):
-            cur = getattr(self, "_explicit_token_fields", frozenset())
-            object.__setattr__(self, "_explicit_token_fields", cur | {name})
 
 
 class SleepConsolidator:
@@ -251,6 +240,7 @@ class SleepConsolidator:
                     f"SleepConfig token limits must be positive integers "
                     f"(got {fname}={val!r})."
                 )
+            setattr(self.config, fname, int(val))
         self._optimizer: torch.optim.Optimizer | None = None
         self._optimizer_key: tuple[int, tuple[int, ...]] | None = None
         # Stores either full-vocab FP16 `[T, V]` (kl_topk==0) or compact `(top_idx[T,k] int32, top_logq[T,k] fp16)`.

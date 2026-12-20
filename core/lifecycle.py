@@ -39,7 +39,7 @@ from core.neuromod import (
     sanitize_utterance,
 )
 from core.plastic_layer import PlasticModelController, atomic_replace
-from core.sleep import ProbeEvaluator, SleepConfig, SleepConsolidator
+from core.sleep import ProbeEvaluator, SleepConfig, SleepConsolidator, _ImplicitInt
 from envs.base_env import BaseEnv
 
 
@@ -114,24 +114,24 @@ def resolve_sleep_config(config: OrganismConfig) -> SleepConfig:
             raise ValueError(
                 f"OrganismConfig token limits must be positive integers (got {fname}={val!r})."
             )
-    explicit_tok_fields: frozenset[str] = getattr(
-        config.sleep_config, "_explicit_token_fields", frozenset()
-    )
+    src_ctx = config.sleep_config.max_context_tokens
+    src_utt = config.sleep_config.max_utterance_tokens
     sleep_cfg = SleepConfig(**asdict(config.sleep_config))
     sleep_cfg.enable_kl_anchors = bool(config.kl_anchors_enabled)
     sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
-    # Inherit OrganismConfig token limits only when SleepConfig left them at implicit defaults;
-    # any explicit SleepConfig value (even if equal to 256/48) or post-init override is preserved.
-    if (
-        "max_context_tokens" not in explicit_tok_fields
-        and sleep_cfg.max_context_tokens == SleepConfig.max_context_tokens
-    ):
-        sleep_cfg.max_context_tokens = int(config.max_context_tokens)
-    if (
-        "max_utterance_tokens" not in explicit_tok_fields
-        and sleep_cfg.max_utterance_tokens == SleepConfig.max_utterance_tokens
-    ):
-        sleep_cfg.max_utterance_tokens = int(config.max_utterance_tokens)
+    # Inherit OrganismConfig token limits iff SleepConfig still holds the implicit default sentinel
+    # (`_ImplicitInt`); any explicit int (via constructor, `dataclasses.replace`, or post-init
+    # assignment) is preserved verbatim.
+    sleep_cfg.max_context_tokens = (
+        int(config.max_context_tokens)
+        if isinstance(src_ctx, _ImplicitInt)
+        else (int(src_ctx) if (isinstance(src_ctx, int) and not isinstance(src_ctx, bool)) else src_ctx)
+    )
+    sleep_cfg.max_utterance_tokens = (
+        int(config.max_utterance_tokens)
+        if isinstance(src_utt, _ImplicitInt)
+        else (int(src_utt) if (isinstance(src_utt, int) and not isinstance(src_utt, bool)) else src_utt)
+    )
     sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
     sleep_cfg.leading_format_weight = float(config.leading_format_weight)
     sleep_cfg.leading_format_kl_boost = float(config.leading_format_kl_boost)

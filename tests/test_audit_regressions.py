@@ -301,6 +301,38 @@ def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
     org4 = NeuroPlasticOrganism(ctrl4, tok4, probe_eval4, cfg_post_48)
     assert org4.sleep_consolidator.config.max_utterance_tokens == 48
 
+    # dataclasses.replace(SleepConfig(), lr_slow=1e-4) MUST preserve implicit default inheritance (64),
+    # while dataclasses.replace(SleepConfig(), max_utterance_tokens=48) MUST preserve explicit 48!
+    from dataclasses import replace
+
+    _, tok5, ctrl5, probe_eval5 = _make_toy_setup()
+    org5 = NeuroPlasticOrganism(
+        ctrl5,
+        tok5,
+        probe_eval5,
+        OrganismConfig(
+            agent_id="sync-replace-imp-test",
+            run_dir=str(tmp_path / "sync_replace_imp_org"),
+            max_utterance_tokens=64,
+            sleep_config=replace(SleepConfig(), lr_slow=1e-4),
+        ),
+    )
+    assert org5.sleep_consolidator.config.max_utterance_tokens == 64
+
+    _, tok6, ctrl6, probe_eval6 = _make_toy_setup()
+    org6 = NeuroPlasticOrganism(
+        ctrl6,
+        tok6,
+        probe_eval6,
+        OrganismConfig(
+            agent_id="sync-replace-exp-test",
+            run_dir=str(tmp_path / "sync_replace_exp_org"),
+            max_utterance_tokens=64,
+            sleep_config=replace(SleepConfig(), max_utterance_tokens=48),
+        ),
+    )
+    assert org6.sleep_consolidator.config.max_utterance_tokens == 48
+
     # Zero/negative token limits must fail fast at init
     with pytest.raises(ValueError, match="token limits"):
         SleepConsolidator(SleepConfig(max_utterance_tokens=0))
@@ -696,4 +728,17 @@ def test_git_commit_short_marks_dirty_working_tree(monkeypatch: pytest.MonkeyPat
         return "abc1234\n" if "rev-parse" in cmd else " M core/lifecycle.py\n"
 
     monkeypatch.setattr(subprocess, "check_output", _fake_dirty)
+    assert get_git_commit_short() == "abc1234-dirty"
+
+    # Untracked temp/log files do NOT mark dirty, whereas untracked Python source files DO mark dirty
+    def _fake_untracked_log(cmd: list[str], **kwargs: Any) -> str:
+        return "abc1234\n" if "rev-parse" in cmd else "?? pytest-of-norin/tmp.log\n"
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_untracked_log)
+    assert get_git_commit_short() == "abc1234"
+
+    def _fake_untracked_py(cmd: list[str], **kwargs: Any) -> str:
+        return "abc1234\n" if "rev-parse" in cmd else "?? experiments/untracked_exp.py\n"
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_untracked_py)
     assert get_git_commit_short() == "abc1234-dirty"
