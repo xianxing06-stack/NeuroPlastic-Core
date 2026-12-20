@@ -542,6 +542,46 @@ class PlasticModelController:
         return dict(payload.get("metadata", {}))
 
     @torch.no_grad()
+    def save_fast_state(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
+        """Persist ONLY Fast plastic weights + metadata (lightweight mid-cycle checkpoint, no Slow/AdamW I/O)."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "metadata": dict(metadata or {}),
+            "fast": {
+                k: {
+                    "A": mod.fast_A.detach().cpu().clone(),
+                    "B": mod.fast_B.detach().cpu().clone(),
+                }
+                for k, mod in self.wrapped_modules.items()
+            },
+        }
+        tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        try:
+            with tmp_path.open("wb") as f:
+                torch.save(payload, f)
+                f.flush()
+                os.fsync(f.fileno())
+            atomic_replace(tmp_path, target)
+        finally:
+            if tmp_path.exists():
+                with contextlib.suppress(OSError):
+                    tmp_path.unlink()
+        return target
+
+    @torch.no_grad()
+    def load_fast_state(self, path: str | Path) -> dict[str, Any]:
+        """Load lightweight mid-cycle Fast plastic weights into wrapped projections."""
+        payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+        fast_state = payload["fast"]
+        if set(fast_state.keys()) != set(self.wrapped_modules.keys()):
+            raise KeyError("Saved fast state keys do not match wrapped modules.")
+        for k, mod in self.wrapped_modules.items():
+            mod.fast_A.copy_(fast_state[k]["A"].to(device=mod.fast_A.device, dtype=torch.float32))
+            mod.fast_B.copy_(fast_state[k]["B"].to(device=mod.fast_B.device, dtype=torch.float32))
+        return dict(payload.get("metadata", {}))
+
+    @torch.no_grad()
     def base_weight_hashes(self) -> dict[str, str]:
         """Compute exact bit-level SHA-256 hashes of all frozen Base parameters."""
         hashes: dict[str, str] = {}

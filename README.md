@@ -209,57 +209,50 @@ uv pip install --python .venv\Scripts\python.exe torch --index-url https://downl
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ```
 
-### 2. 単体テスト実行
+### 2. 単体テスト実行（CPU のみ・完全オフライン・外部モデル DL 不要）
+
+`pyproject.toml` に `pythonpath = ["."]` が設定されているため、手動の `PYTHONPATH=.` は不要です。
 
 ```bash
-# Linux / macOS
-PYTHONPATH=. .venv/bin/python -m pytest -q tests/
-```
-
-```powershell
-# Windows PowerShell
-$env:PYTHONPATH = "."
-.\.venv\Scripts\python.exe -m pytest -q tests/
+# Linux / macOS / Windows 共通
+.venv/bin/python -m pytest -q tests/
+# Windows PowerShell の場合: .\.venv\Scripts\python.exe -m pytest -q tests/
 ```
 
 ### 3. 全実験・グラフの再現
 
-*(以下は Linux/macOS 例。Windows PowerShell では `$env:PYTHONPATH = "."` を設定し `.venv\Scripts\python.exe` に置き換えてください)*
+*(以下は Linux/macOS 例。Windows PowerShell では `.venv\Scripts\python.exe` に置き換えてください。公開済みの歴史的 `results/*.json` は各フェーズ時点のコードで生成されており、コミット `9f1c527` 以降の監査硬化（末尾切り詰め統一・厳密ゼロ重み CE・条件付き Sham 独立 RNG 等）を含む現行 `main` で再実行した場合は細部の数値が変動し得ます)*
 
 ```bash
 # Step A: 多シード再現性実験（3シード: 42, 100, 2026 / 軽量確認は --quick）
-PYTHONPATH=. .venv/bin/python -m experiments.multi_seed_eval --seeds 42 100 2026
+.venv/bin/python -m experiments.multi_seed_eval --seeds 42 100 2026
 
-# Step B: 30サイクル長期平衡テスト（360拍動 / 軽量確認は --quick）
-PYTHONPATH=. .venv/bin/python -m experiments.long_horizon --cycles 30
+# Step B: 30サイクル長期平衡テスト（セクション2の保守レジームは --lr-slow 2e-5 --reward-mode sparse --kl-topk 0）
+.venv/bin/python -m experiments.long_horizon --cycles 30 --lr-slow 2e-5 --reward-mode sparse --kl-topk 0
 
-# Step C: 単一シード アブレーション & 双子実験（runs/twin_divergence/ を生成; --load-in-4bit や --cpu も可）
-PYTHONPATH=. .venv/bin/python -m experiments.ablation_collapse
-PYTHONPATH=. .venv/bin/python -m experiments.twin_divergence
+# Step C: 単一シード アブレーション & 双子実験 + OOD 10問定性比較（runs/twin_divergence/ を生成）
+.venv/bin/python -m experiments.ablation_collapse
+.venv/bin/python -m experiments.twin_divergence
+.venv/bin/python -m experiments.ood_qualitative
 
-# Step D: 基礎言語 PPL 検証 & OOD 10問比較
-# 16サイクル育成 Twin（セクション3の公開結果と同じ系統）を評価する場合は Step G の null_control_and_multiseed 実行後にパスを明示:
-PYTHONPATH=. .venv/bin/python -m experiments.eval_perplexity --twin-a runs/null_control_multiseed/seed_42/twin_A/plastic_weights.pt --twin-b runs/null_control_multiseed/seed_42/twin_B/plastic_weights.pt
-# 8サイクル twin_divergence 出力（runs/twin_divergence/）の定性 OOD 10問比較:
-PYTHONPATH=. .venv/bin/python -m experiments.ood_qualitative
+# Step D: 5シード Null Control & 方向一貫性（16サイクル Twin チェックポイントを生成）→ 基礎言語 PPL 検証
+.venv/bin/python -m experiments.null_control_and_multiseed --seeds 42 100 2026 7 314 --cycles 16
+.venv/bin/python -m experiments.eval_perplexity --twin-a runs/null_control_multiseed/seed_42/twin_A/plastic_weights.pt --twin-b runs/null_control_multiseed/seed_42/twin_B/plastic_weights.pt
 
-# Step E: 公開用グラフ（assets/*.png）の再生成（追跡済みの results/*.json から直接描画可能）
-PYTHONPATH=. .venv/bin/python -m experiments.plot_results
+# Step E: Base vs Instruct 直接対照 + Top-k KL + 3シード逆転学習 + Sham + 100サイクル超長期実測
+.venv/bin/python -m experiments.base_vs_instruct --seeds 42 100 2026
+.venv/bin/python -m experiments.benchmark_topk_kl --topk 128
+.venv/bin/python -m experiments.reversal_learning --seeds 42 100 2026 --cycles-per-phase 15
+.venv/bin/python -m experiments.sham_control --seeds 42 100 2026 --cycles 16
+.venv/bin/python -m experiments.long_horizon --seed 42 --env-mode A --switch-cycle 50 --cycles 100 --lr-slow 3.0e-5 --kl-topk 128 --reward-mode embedding --report-prefix long_horizon_100c
 
-# Step F: 推論速度ベンチマーク（BF16 / 4-bit / CPU）
-PYTHONPATH=. .venv/bin/python -m experiments.benchmark_inference
+# Step F: 条件付き暗黙知の獲得（Phase 4a 単一シード / Phase 4b 5シード＋Sham 対照）
+.venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 --cycles 20 --report-prefix conditional_tacit_phase4a
+.venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 --cycles 20 --include-sham --report-prefix conditional_tacit_phase4b
 
-# Step G: 5シード Null Control & 方向一貫性 + Base vs Instruct 直接対照 + Top-k KL + 3シード逆転学習 + Sham + 100サイクル超長期実測
-PYTHONPATH=. .venv/bin/python -m experiments.null_control_and_multiseed --seeds 42 100 2026 7 314 --cycles 16
-PYTHONPATH=. .venv/bin/python -m experiments.base_vs_instruct --seeds 42 100 2026
-PYTHONPATH=. .venv/bin/python -m experiments.benchmark_topk_kl --topk 128
-PYTHONPATH=. .venv/bin/python -m experiments.reversal_learning --seeds 42 100 2026 --cycles-per-phase 15
-PYTHONPATH=. .venv/bin/python -m experiments.sham_control --seeds 42 100 2026 --cycles 16
-PYTHONPATH=. .venv/bin/python -m experiments.long_horizon --seed 42 --env-mode A --switch-cycle 50 --cycles 100 --lr-slow 3.0e-5 --kl-topk 128 --reward-mode embedding --report-prefix long_horizon_100c
-
-# Step H: 条件付き暗黙知の獲得（Phase 4a 単一シード / Phase 4b 5シード＋Sham 対照）
-PYTHONPATH=. .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 --cycles 20 --report-prefix conditional_tacit_phase4a
-PYTHONPATH=. .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 --cycles 20 --include-sham --report-prefix conditional_tacit_phase4b
+# Step G: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全9枚）の再生成
+.venv/bin/python -m experiments.benchmark_inference
+.venv/bin/python -m experiments.plot_results
 ```
 
 ### 4. 人間対話 + フィードバック CLI（役割プロンプトなし）
@@ -289,7 +282,7 @@ $env:PYTHONPATH = "."
 | **神経修飾＆マスク** | `core/neuromod.py` | 非言語テレメトリ→生報酬 `R ∈ [-1, +1]` から EMA ベースラインを引いた **Advantage** $A = R - \bar{R}$ で更新。`[event ...]` は `-100` マスク、自己発話の冒頭記号・括弧・番号・改行トークンは**報酬重み `0.0`（完全遮断）＋ Base KL 重み `2.5×`（局所固定）**。2層リプレイ（短期 FIFO 120件＋長期重み付き Reservoir 80件、1サイクル最低2件保証）は持続ラッチ付きレジームシフト検知（`z_gap > 0.35`, 減衰 `0.98/hb`）で長期比率を `35% → 5%` へ動的調整し、正負同数対照サンプリング（`[pos, neg]`、任意 `context_tag` 存在時は 4 象限バランス `[X_pos, X_neg, Y_pos, Y_neg]`）を実施。 |
 | **二段KL睡眠統合** | `core/sleep.py` | 個体単位の**永続 `AdamW`**、**Top-128 + Tail 近似 KL 参照キャッシュ（メモリ 396倍削減・相関 `r=0.978`）**、現在 KL に応じて `kl_base_weight` を `0.05〜1.50`（`u=0.55` から 2 乗カーブ）で動的制御する**適応 KL ブレーキ**、危険域 `lr_slow` 自動スロットル（`u >= 0.75` で `0.5×`, `u >= 0.85` で `0.25×`）、および安全余力下での環境急変時 `kl_prev` 一時緩和（`0.18`）を備え、`slow_only` モードで最適化（勾配クリップ `1.0`）。 |
 | **不可逆な死＆老化監視** | `core/lifecycle.py` | `val_loss` が非有限、`KL(P_base \|\| P_cur) > 2.0`、またはエントロピーが初期値の `50%` 未満で `state.json` を永久 `"dead"` 化（ロールバックなし）。加えて直近 5 サイクルの $\|\Delta W_{\text{slow}}\|_F$ から非致死バイタル警告（`aging_warning` / `stagnation_cycles`）を常時監視。 |
-| **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変・`active` モードで Base 単体の 90.5% 帯域効率）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価によりプローブフル評価 **7.26×**・選好対数オッズ **6.33×**・分布評価 **4.80×**・PPL 評価 **4.12×** 高速化（[results/inference_benchmark.json](results/inference_benchmark.json)）。 |
+| **推論最適化** | `core/plastic_layer.py`, `core/neuromod.py`, `core/sleep.py` | 推論時（`inference_mode`）に `_version` 自動無効化付き BF16 融合低ランクキャッシュ（Base重み不変）、SDPA/TF32 有効化、トリガーIDフィルタ付き `EventStopCriteria`/`BatchEventStopCriteria`、左パディングバッチ評価を実装。最適化後実測（[results/inference_benchmark.json](results/inference_benchmark.json), RTX 3050 6GB BF16, ピーク VRAM `3,876 MB`）：分布評価 `682.7 ms`・選好対数オッズ `883.8 ms`・PPL 評価 `649.9 ms`・プローブフル評価 `7,334.7 ms`（最適化前ベースライン比で各 4.1×〜7.3× 高速化）。 |
 
 ---
 

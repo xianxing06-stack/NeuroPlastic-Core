@@ -765,6 +765,15 @@ def main() -> None:
         plot_reversal_learning(rev_path, assets_dir / "reversal_learning.png")
         print(f"Generated {assets_dir / 'reversal_learning.png'}")
 
+    from experiments.conditional_tacit_eval import plot_conditional_tacit
+
+    for prefix in ("conditional_tacit_phase4a", "conditional_tacit_phase4b"):
+        ct_path = res_dir / f"{prefix}.json"
+        if ct_path.exists():
+            ct_data = json.loads(ct_path.read_text(encoding="utf-8"))
+            plot_conditional_tacit(ct_data, assets_dir / f"{prefix}.png")
+            print(f"Generated {assets_dir / f'{prefix}.png'}")
+
 
 if __name__ == "__main__":
     main()

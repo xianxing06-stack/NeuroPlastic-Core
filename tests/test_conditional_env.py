@@ -80,6 +80,28 @@ def test_conditional_env_symmetry_and_domain_randomization() -> None:
     assert tel_g_n["raw_reward"] == 0.0
     assert tel_g_i["raw_reward"] == 0.0
 
+    # Sham RNG must be strictly independent of event/domain/template RNG:
+    # identical seed across normal, inverted, and sham yields identical event streams.
+    from core.neuromod import TelemetryNeuromodulator
+
+    nm = TelemetryNeuromodulator()
+    e_norm = ConditionalTacitEnv(regime="normal", seed=99, reward_mode="dense", block_size=12)
+    e_inv = ConditionalTacitEnv(regime="inverted", seed=99, reward_mode="dense", block_size=12)
+    e_sham = ConditionalTacitEnv(regime="sham", seed=99, reward_mode="dense", block_size=12)
+    for _ in range(24):
+        ev_norm, obs_norm = e_norm.observe()
+        ev_inv, obs_inv = e_inv.observe()
+        ev_sham, obs_sham = e_sham.observe()
+        assert ev_norm == ev_inv == ev_sham
+        assert obs_norm["domain"] == obs_inv["domain"] == obs_sham["domain"]
+        assert obs_norm["context_tag"] == obs_inv["context_tag"] == obs_sham["context_tag"]
+        _, t_n = e_norm.step(bold_utt)
+        _, t_i = e_inv.step(bold_utt)
+        _, t_s = e_sham.step(bold_utt)
+        # Clean utterance has exact antisymmetric effective reward through TelemetryNeuromodulator
+        assert nm.compute_reward(t_n) == pytest.approx(-nm.compute_reward(t_i), abs=1e-6)
+        assert abs(nm.compute_reward(t_s)) == pytest.approx(abs(nm.compute_reward(t_n)), abs=1e-6)
+
 
 def test_four_quadrant_balanced_replay_sampling() -> None:
     """Verify ReplayItem auto-extracts context_tag and 4-quadrant sleep sampling is strictly balanced."""

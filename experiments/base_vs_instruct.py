@@ -82,6 +82,17 @@ def _validate_reusable_state(
     weight_decay: float,
     kl_max_threshold: float,
     persist_optimizer: bool,
+    kl_prev_weight: float = 0.35,
+    kl_base_weight: float = 0.15,
+    enable_kl_anchors: bool = True,
+    max_replay_items: int = 24,
+    grad_accum_steps: int = 4,
+    max_context_tokens: int = 256,
+    max_utterance_tokens: int = 48,
+    kl_topk: int = 128,
+    adaptive_kl_base: bool = True,
+    use_advantage_baseline: bool = True,
+    leading_format_weight: float = 0.0,
 ) -> tuple[bool, str]:
     """Strictly verify that a candidate reusable `state.json` matches ALL target regime parameters."""
     if not isinstance(saved_state, dict):
@@ -92,11 +103,11 @@ def _validate_reusable_state(
     completed = int(saved_state.get("sleep_cycle", -1))
     if alive and completed != int(cycles):
         return False, f"cycle mismatch ({completed} != {cycles})"
-    if not alive and completed > int(cycles):
+    if not alive and (completed < 0 or completed > int(cycles)):
         return False, f"dead run exceeded target cycles ({completed} > {cycles})"
     expected_hb = int(cycles) * int(heartbeats_per_cycle)
-    if alive and "heartbeat" in saved_state and int(saved_state["heartbeat"]) != expected_hb:
-        return False, f"heartbeat mismatch ({saved_state['heartbeat']} != {expected_hb})"
+    if alive and int(saved_state.get("heartbeat", -1)) != expected_hb:
+        return False, f"heartbeat mismatch ({saved_state.get('heartbeat')} != {expected_hb})"
 
     cfg = saved_state.get("config")
     if not isinstance(cfg, dict):
@@ -107,6 +118,14 @@ def _validate_reusable_state(
         return False, f"lr_fast mismatch ({cfg.get('lr_fast')} != {lr_fast})"
     if not math.isclose(float(cfg.get("kl_max_threshold", -1.0)), float(kl_max_threshold), rel_tol=1e-9, abs_tol=1e-12):
         return False, f"kl_max_threshold mismatch ({cfg.get('kl_max_threshold')} != {kl_max_threshold})"
+    if int(cfg.get("max_context_tokens", -1)) != int(max_context_tokens):
+        return False, f"max_context_tokens mismatch ({cfg.get('max_context_tokens')} != {max_context_tokens})"
+    if int(cfg.get("max_utterance_tokens", -1)) != int(max_utterance_tokens):
+        return False, f"max_utterance_tokens mismatch ({cfg.get('max_utterance_tokens')} != {max_utterance_tokens})"
+    if bool(cfg.get("use_advantage_baseline", False)) != bool(use_advantage_baseline):
+        return False, f"use_advantage_baseline mismatch ({cfg.get('use_advantage_baseline')} != {use_advantage_baseline})"
+    if not math.isclose(float(cfg.get("leading_format_weight", -1.0)), float(leading_format_weight), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"leading_format_weight mismatch ({cfg.get('leading_format_weight')} != {leading_format_weight})"
 
     scfg = cfg.get("sleep_config")
     if not isinstance(scfg, dict):
@@ -119,6 +138,20 @@ def _validate_reusable_state(
         return False, f"weight_decay mismatch ({scfg.get('weight_decay')} != {weight_decay})"
     if bool(scfg.get("persist_optimizer", False)) != bool(persist_optimizer):
         return False, f"persist_optimizer mismatch ({scfg.get('persist_optimizer')} != {persist_optimizer})"
+    if not math.isclose(float(scfg.get("kl_prev_weight", -1.0)), float(kl_prev_weight), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"kl_prev_weight mismatch ({scfg.get('kl_prev_weight')} != {kl_prev_weight})"
+    if not math.isclose(float(scfg.get("kl_base_weight", -1.0)), float(kl_base_weight), rel_tol=1e-9, abs_tol=1e-12):
+        return False, f"kl_base_weight mismatch ({scfg.get('kl_base_weight')} != {kl_base_weight})"
+    if bool(scfg.get("enable_kl_anchors", False)) != bool(enable_kl_anchors):
+        return False, f"enable_kl_anchors mismatch ({scfg.get('enable_kl_anchors')} != {enable_kl_anchors})"
+    if int(scfg.get("max_replay_items", -1)) != int(max_replay_items):
+        return False, f"max_replay_items mismatch ({scfg.get('max_replay_items')} != {max_replay_items})"
+    if int(scfg.get("grad_accum_steps", -1)) != int(grad_accum_steps):
+        return False, f"grad_accum_steps mismatch ({scfg.get('grad_accum_steps')} != {grad_accum_steps})"
+    if int(scfg.get("kl_topk", -1)) != int(kl_topk):
+        return False, f"kl_topk mismatch ({scfg.get('kl_topk')} != {kl_topk})"
+    if bool(scfg.get("adaptive_kl_base", False)) != bool(adaptive_kl_base):
+        return False, f"adaptive_kl_base mismatch ({scfg.get('adaptive_kl_base')} != {adaptive_kl_base})"
     return True, "ok"
 
 
@@ -422,7 +455,7 @@ def run_base_vs_instruct(
     sleep_epochs: int = 1,
     weight_decay: float = 0.01,
     kl_max_threshold: float = 2.0,
-    dense_reward: bool = True,
+    dense_reward: bool | None = None,
     reward_mode: RewardMode = "dense",
     persist_optimizer: bool = False,
     load_in_4bit: bool = False,
@@ -432,6 +465,7 @@ def run_base_vs_instruct(
     reuse_base_runs: str | None = None,
 ) -> dict[str, Any]:
     t_start = time.time()
+    effective_dense_reward = (reward_mode == "dense") if dense_reward is None else bool(dense_reward)
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     runs_root = Path(runs_dir)
@@ -452,7 +486,7 @@ def run_base_vs_instruct(
         sleep_epochs=sleep_epochs,
         weight_decay=weight_decay,
         kl_max_threshold=kl_max_threshold,
-        dense_reward=dense_reward,
+        dense_reward=effective_dense_reward,
         reward_mode=reward_mode,
         persist_optimizer=persist_optimizer,
         load_in_4bit=load_in_4bit,
@@ -472,7 +506,7 @@ def run_base_vs_instruct(
         sleep_epochs=sleep_epochs,
         weight_decay=weight_decay,
         kl_max_threshold=kl_max_threshold,
-        dense_reward=dense_reward,
+        dense_reward=effective_dense_reward,
         reward_mode=reward_mode,
         persist_optimizer=persist_optimizer,
         load_in_4bit=load_in_4bit,
@@ -519,7 +553,7 @@ def run_base_vs_instruct(
             "sleep_epochs": sleep_epochs,
             "weight_decay": weight_decay,
             "kl_max_threshold": kl_max_threshold,
-            "dense_reward": dense_reward,
+            "dense_reward": effective_dense_reward,
             "reward_mode": reward_mode,
             "persist_optimizer": persist_optimizer,
         },

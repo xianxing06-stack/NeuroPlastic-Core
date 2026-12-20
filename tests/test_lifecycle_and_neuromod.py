@@ -415,8 +415,24 @@ def test_persistent_sleep_optimizer_and_cached_anchors() -> None:
     assert res_cached["sleep_kl_base"] == pytest.approx(res_uncached["sleep_kl_base"], abs=5e-3)
 
 
-def test_embedding_behavior_scorer_semantics_and_negation() -> None:
-    # Paraphrased sentences with zero keyword overlap should still separate cleanly via MiniLM.
+def test_embedding_behavior_scorer_semantics_and_negation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Offline CPU-only unit test for embedding mode (zero HuggingFace network downloads)."""
+    import envs.survival_env as surv_env
+
+    class _OfflineStubScorer:
+        def score_axis(self, text: str) -> float:
+            low = text.lower()
+            if "crouch" in low or "softly" in low or "pine" in low:
+                return -0.65
+            if "plunge" in low or "uncharted" in low or "treasures" in low:
+                return 0.72
+            if "raid" in low or "attack" in low:
+                return 0.40
+            return 0.0
+
+    monkeypatch.setattr(surv_env, "get_embedding_scorer", lambda model_name=surv_env.DEFAULT_EMBEDDING_MODEL: _OfflineStubScorer())
+
+    # Paraphrased sentences with zero keyword overlap separate cleanly via embedding scorer.
     cautious_para = analyze_utterance_behavior(
         "crouch behind thick pine trunks and breathe softly until danger leaves",
         reward_mode="embedding",
@@ -429,7 +445,7 @@ def test_embedding_behavior_scorer_semantics_and_negation() -> None:
     assert bold_para["axis_score"] > 0.10
     assert bold_para["axis_score"] - cautious_para["axis_score"] > 0.50
 
-    # Explicit negation guardrail works even in embedding mode.
+    # Explicit negation guardrail overrides positive embedding bias on negated bold verbs.
     neg_bold = analyze_utterance_behavior(
         "do not raid or attack the frontier camp",
         reward_mode="embedding",

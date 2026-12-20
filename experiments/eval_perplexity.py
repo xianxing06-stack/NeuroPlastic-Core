@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
-from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
+from core.plastic_layer import PlasticModelController, atomic_replace, load_base_model_and_tokenizer
 
 ENGLISH_GENERAL_CORPUS: list[str] = [
     "Photosynthesis is the biological process by which green plants, algae, and certain bacteria convert light energy into chemical energy stored in glucose molecules while releasing molecular oxygen into the atmosphere.",
@@ -63,18 +64,24 @@ JAPANESE_GENERAL_CORPUS: list[str] = [
 def load_wikitext2_test_passages(
     max_passages: int = 200,
     min_chars: int = 80,
-    cache_path: str = "runs/wikitext2_test_passages.json",
+    cache_path: str | None = None,
 ) -> list[str]:
     """Load the first `max_passages` non-header passages from WikiText-2-raw-v1 test split.
 
     Uses the public Hugging Face Datasets Server JSON endpoint (zero extra pip deps) and
-    caches passages locally under `runs/` for deterministic offline re-evaluation.
+    caches passages locally under `runs/` keyed by `min_chars` for deterministic offline re-evaluation.
     """
-    cpath = Path(cache_path)
+    cpath = Path(cache_path) if cache_path is not None else Path(f"runs/wikitext2_test_passages_mc{int(min_chars)}.json")
     if cpath.is_file():
         cached = json.loads(cpath.read_text(encoding="utf-8"))
-        if isinstance(cached, list) and len(cached) >= max_passages:
-            return [str(x) for x in cached[:max_passages]]
+        if isinstance(cached, list):
+            filtered = [
+                str(x).strip()
+                for x in cached
+                if len(str(x).strip()) >= int(min_chars) and not str(x).strip().startswith("=")
+            ]
+            if len(filtered) >= max_passages:
+                return filtered[:max_passages]
 
     passages: list[str] = []
     offset = 0
@@ -99,7 +106,9 @@ def load_wikitext2_test_passages(
         offset += page_size
 
     cpath.parent.mkdir(parents=True, exist_ok=True)
-    cpath.write_text(json.dumps(passages, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp_cache = cpath.with_name(f".{cpath.name}.{os.getpid()}.tmp")
+    tmp_cache.write_text(json.dumps(passages, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_replace(tmp_cache, cpath)
     return passages[:max_passages]
 
 

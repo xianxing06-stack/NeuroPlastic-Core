@@ -122,6 +122,9 @@ def test_resume_persists_fast_optimizer_rng_and_rejects_missing_weights(tmp_path
     res_rng_before = org1.replay_buffer._res_rng.getstate()
     torch_rng_before = torch.get_rng_state().clone()
 
+    # Verify lightweight fast_state.pt sidecar was used mid-cycle (not rewriting full plastic_weights.pt)
+    assert (run_dir / "fast_state.pt").is_file()
+
     # Resume into a fresh organism instance pointing at the same run_dir
     _, tok2, ctrl2, pe2 = _make_toy_setup()
     org2 = NeuroPlasticOrganism(ctrl2, tok2, pe2, cfg)
@@ -130,6 +133,19 @@ def test_resume_persists_fast_optimizer_rng_and_rejects_missing_weights(tmp_path
     assert opt_state_after is not None and len(opt_state_after["state"]) == len(opt_state_before["state"])
     assert org2.replay_buffer._res_rng.getstate() == res_rng_before
     assert torch.equal(torch.get_rng_state(), torch_rng_before)
+
+    # Resuming with a mismatched sleep_interval must raise ValueError instead of silently drifting
+    bad_cfg = OrganismConfig(
+        agent_id="resume-test",
+        run_dir=str(run_dir),
+        seed=17,
+        sleep_interval=99,
+        kl_max_threshold=10.0,
+        generate_probe_samples_on_sleep=False,
+    )
+    _, tok_bad, ctrl_bad, pe_bad = _make_toy_setup()
+    with pytest.raises(ValueError, match="sleep_interval"):
+        NeuroPlasticOrganism(ctrl_bad, tok_bad, pe_bad, bad_cfg)
 
     # Deleting plastic_weights.pt while state.json has heartbeat > 0 MUST raise FileNotFoundError
     (run_dir / "plastic_weights.pt").unlink()
@@ -198,40 +214,62 @@ def test_config_sync_and_zero_weight_loss_mask() -> None:
 
 
 def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
-    """#11a: Verify `NeuroPlasticOrganism.__init__` propagates context/utterance caps into `sleep_consolidator`."""
+    """#11a & #9: Default SleepConfig inherits OrganismConfig limits; explicit SleepConfig overrides are preserved."""
     _, tok, ctrl, probe_eval = _make_toy_setup()
-    cfg = OrganismConfig(
+    cfg_default = OrganismConfig(
         agent_id="sync-real-test",
         run_dir=str(tmp_path / "sync_org"),
         max_context_tokens=96,
         max_utterance_tokens=24,
-        sleep_config=SleepConfig(max_context_tokens=256, max_utterance_tokens=64),
+        sleep_config=SleepConfig(),
     )
-    org = NeuroPlasticOrganism(ctrl, tok, probe_eval, cfg)
+    org = NeuroPlasticOrganism(ctrl, tok, probe_eval, cfg_default)
     assert org.sleep_consolidator.config.max_context_tokens == 96
     assert org.sleep_consolidator.config.max_utterance_tokens == 24
 
+    _, tok2, ctrl2, probe_eval2 = _make_toy_setup()
+    cfg_custom = OrganismConfig(
+        agent_id="sync-custom-test",
+        run_dir=str(tmp_path / "sync_custom_org"),
+        max_context_tokens=256,
+        max_utterance_tokens=48,
+        sleep_config=SleepConfig(max_utterance_tokens=64),
+    )
+    org2 = NeuroPlasticOrganism(ctrl2, tok2, probe_eval2, cfg_custom)
+    assert org2.sleep_consolidator.config.max_utterance_tokens == 64
+
 
 def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
-    """#1: `_validate_reusable_state` must reject 16-cycle / persistent-opt / wrong-LR checkpoints."""
+    """#1 & #3: `_validate_reusable_state` must reject ANY mismatched hyperparam, heartbeat, or KL setting."""
     good_state = {
         "seed": 42,
         "status": "alive",
         "sleep_cycle": 8,
+        "heartbeat": 96,
         "config": {
             "sleep_interval": 12,
             "lr_fast": 4e-4,
             "kl_max_threshold": 2.0,
+            "max_context_tokens": 256,
+            "max_utterance_tokens": 48,
+            "use_advantage_baseline": True,
+            "leading_format_weight": 0.0,
             "sleep_config": {
                 "lr_slow": 3.5e-5,
                 "epochs": 1,
                 "weight_decay": 0.01,
                 "persist_optimizer": False,
+                "kl_prev_weight": 0.35,
+                "kl_base_weight": 0.15,
+                "enable_kl_anchors": True,
+                "max_replay_items": 24,
+                "grad_accum_steps": 4,
+                "kl_topk": 128,
+                "adaptive_kl_base": True,
             },
         },
     }
-    ok, _ = _validate_reusable_state(
-        good_state,
+    common_kw = dict(
         seed=42,
         cycles=8,
         heartbeats_per_cycle=12,
@@ -242,45 +280,37 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
         kl_max_threshold=2.0,
         persist_optimizer=False,
     )
+    ok, _ = _validate_reusable_state(good_state, **common_kw)
     assert ok is True
 
     # 16-cycle null_control_multiseed state must be rejected for an 8-cycle comparison
-    bad_cycles = dict(good_state, sleep_cycle=16)
-    ok_c, reason_c = _validate_reusable_state(
-        bad_cycles,
-        seed=42,
-        cycles=8,
-        heartbeats_per_cycle=12,
-        lr_fast=4e-4,
-        lr_slow=3.5e-5,
-        sleep_epochs=1,
-        weight_decay=0.01,
-        kl_max_threshold=2.0,
-        persist_optimizer=False,
-    )
+    ok_c, reason_c = _validate_reusable_state(dict(good_state, sleep_cycle=16), **common_kw)
     assert ok_c is False and "cycle" in reason_c
 
-    # persist_optimizer=True must be rejected when False is requested
-    bad_opt = {
-        **good_state,
-        "config": {
-            **good_state["config"],
-            "sleep_config": {**good_state["config"]["sleep_config"], "persist_optimizer": True},
-        },
-    }
-    ok_o, reason_o = _validate_reusable_state(
-        bad_opt,
-        seed=42,
-        cycles=8,
-        heartbeats_per_cycle=12,
-        lr_fast=4e-4,
-        lr_slow=3.5e-5,
-        sleep_epochs=1,
-        weight_decay=0.01,
-        kl_max_threshold=2.0,
-        persist_optimizer=False,
-    )
-    assert ok_o is False and "persist_optimizer" in reason_o
+    # Alive heartbeat mismatch & dead cycle > target must be rejected
+    ok_hb, reason_hb = _validate_reusable_state(dict(good_state, heartbeat=1000), **common_kw)
+    assert ok_hb is False and "heartbeat" in reason_hb
+    ok_dead, _ = _validate_reusable_state(dict(good_state, status="dead", sleep_cycle=99), **common_kw)
+    assert ok_dead is False
+
+    # SleepConfig KL/replay/accum mismatches must all be rejected
+    for field_name, bad_val in (
+        ("persist_optimizer", True),
+        ("kl_prev_weight", 0.0),
+        ("kl_base_weight", 0.0),
+        ("enable_kl_anchors", False),
+        ("max_replay_items", 1),
+        ("grad_accum_steps", 99),
+    ):
+        mutated = {
+            **good_state,
+            "config": {
+                **good_state["config"],
+                "sleep_config": {**good_state["config"]["sleep_config"], field_name: bad_val},
+            },
+        }
+        ok_m, reason_m = _validate_reusable_state(mutated, **common_kw)
+        assert ok_m is False and field_name in reason_m
 
 
 def test_eval_perplexity_reports_truncation_stats() -> None:
@@ -334,3 +364,25 @@ def test_split_brain_checkpoint_and_device_and_unicode_newline_hardening(tmp_pat
     _, tok2, ctrl2, pe2 = _make_toy_setup()
     with pytest.raises(RuntimeError, match="split-brain"):
         NeuroPlasticOrganism(ctrl2, tok2, pe2, cfg)
+
+
+def test_wikitext2_cache_respects_min_chars(tmp_path: Path) -> None:
+    """#8: Cached passages shorter than `min_chars` or starting with '=' must be filtered out."""
+    import json
+
+    from experiments.eval_perplexity import load_wikitext2_test_passages
+
+    cache_file = tmp_path / "wt2_cache.json"
+    cache_file.write_text(
+        json.dumps(
+            [
+                "too short",
+                "= Heading Line That Is Long Enough To Pass Length If Not Filtered Properly =",
+                "A" * 90,
+                "B" * 95,
+            ]
+        ),
+        encoding="utf-8",
+    )
+    res = load_wikitext2_test_passages(max_passages=2, min_chars=80, cache_path=str(cache_file))
+    assert res == ["A" * 90, "B" * 95]

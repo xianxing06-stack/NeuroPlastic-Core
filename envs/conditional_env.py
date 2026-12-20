@@ -264,6 +264,7 @@ class ConditionalTacitEnv(BaseEnv):
         self.embedding_model = embedding_model
         self.block_size = max(2, int(block_size) + (int(block_size) % 2))
         self.rng = random.Random(self.base_seed)
+        self._sham_rng = random.Random(self.base_seed * 131 + 17)
         self.t = 0
         self._ctx_bag: list[ContextTag] = []
         self._current_ctx: ContextTag = "X"
@@ -291,6 +292,7 @@ class ConditionalTacitEnv(BaseEnv):
         if seed is not None:
             self.base_seed = int(seed)
         self.rng = random.Random(self.base_seed)
+        self._sham_rng = random.Random(self.base_seed * 131 + 17)
         self.t = 0
         self._ctx_bag = []
         self._sample_next_event()
@@ -347,11 +349,13 @@ class ConditionalTacitEnv(BaseEnv):
         elif self.regime == "inverted":
             raw_r = -axis_score if ctx == "X" else axis_score
         else:
-            # Sham control: random Rademacher sign independent of context_tag
-            rand_sign = 1.0 if self.rng.random() < 0.5 else -1.0
+            # Sham control: independent Rademacher RNG so event/domain/template sampling
+            # remains bit-for-bit aligned with normal/inverted for identical seeds.
+            rand_sign = 1.0 if self._sham_rng.random() < 0.5 else -1.0
             raw_r = rand_sign * axis_score
 
-        # Keep reward strictly symmetric between X and Y; mild repetition penalty only when degenerate.
+        # Keep reward strictly antisymmetric on clean utterances (rep_rate <= 0.45);
+        # mild repetition_penalty triggers symmetrically across X and Y only on degenerate loops.
         reward_telemetry: dict[str, Any] = {
             "raw_reward": round(float(raw_r), 4),
             "repetition_penalty": round(0.30 * rep_rate, 4) if rep_rate > 0.45 else 0.0,

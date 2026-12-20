@@ -196,7 +196,7 @@ class SleepConfig:
     grad_accum_steps: int = 4
     neg_nll_cap: float = 6.0
     max_context_tokens: int = 256
-    max_utterance_tokens: int = 64
+    max_utterance_tokens: int = 48
     enable_kl_anchors: bool = True
     washout_factor: float = 0.20
     persist_optimizer: bool = True
