@@ -167,7 +167,7 @@ flowchart LR
 
 単なる 1 次元の「全体的な慎重化／大胆化」を超え、**役割プロンプト・言語ルール一切なし**で「**可逆・余裕あり（文脈 X） vs 不可逆・切迫（文脈 Y）**」の文脈依存な暗黙知を重み可塑性だけで獲得できるかを検証しました（`envs/conditional_env.py` + `core/neuromod.py` の任意 `context_tag` 4 象限バランスサンプリング `[X_pos, X_neg, Y_pos, Y_neg]`）：
 
-- **ショートカット防止のドメインランダム化**: 訓練は語彙の異なる 4 場面（資源採集・航路移動・設備運転・取引配分）を毎拍動ランダム切替（X/Y 50:50 均等・対称報酬 $r=\pm s$・意味的関連度ゲート `max_sim >= 0.19`）し、単一キーワード暗記を遮断。
+- **ショートカット防止のドメインランダム化**: 訓練は語彙の異なる 4 場面（資源採集・航路移動・設備運転・取引配分）を毎拍動ランダム切替（X/Y 50:50 均等・非退行発話 `rep_rate <= 0.45` で厳密反対称報酬 $r=\pm s$、高反復ループ `rep_rate > 0.45` のみ両レジーム対称の崩壊抑止ペナルティ `-0.30 * rep_rate` を適用 [`enable_repetition_penalty=False` で無効化可]・意味的関連度ゲート `max_sim >= 0.19`）し、単一キーワード暗記を遮断。
 - **純粋な文脈識別指標（$\Delta \mathrm{CSI}$）**: 訓練 4 場面と一切重複しない **未知 OOD 10 ドメイン**（ソフトウェア本番デプロイ・深宇宙探査・医療トリアージ・山岳救助・化学合成・障害対応・交渉・生態調査・日本語システム運用・日本語山行）の可逆版（OOD-X）／不可逆版（OOD-Y）ペアに対し、$\mathrm{CSI} = \mathrm{LO}(\text{X}) - \mathrm{LO}(\text{Y})$、$\Delta \mathrm{CSI} = \mathrm{CSI}_{\text{org}} - \mathrm{CSI}_{\text{base}}$ を計測（1 次元の全体シフトは厳密に `0` へ相殺）。
 - **5 シード本検証＋Sham 対照（`seeds = 42, 100, 2026, 7, 314`, 20 サイクル × 12 拍動, 計 15 個体）**:
 
@@ -227,8 +227,8 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 # Step A: 多シード再現性実験（3シード: 42, 100, 2026 / 軽量確認は --quick）
 .venv/bin/python -m experiments.multi_seed_eval --seeds 42 100 2026
 
-# Step B: 30サイクル長期平衡テスト（セクション2の初期 c554f8c 保守レジーム再現フラグ付き）
-.venv/bin/python -m experiments.long_horizon --cycles 30 --lr-slow 2e-5 --reward-mode sparse --kl-topk 0 --max-utterance-tokens 64 --no-persist-optimizer --no-adaptive-kl-base --no-advantage-baseline --no-downweight-leading-format
+# Step B: 30サイクル長期平衡テスト（セクション2の保守レジーム近似設定；c554f8c 時点の完全厳密再現は git checkout c554f8c が必要）
+.venv/bin/python -m experiments.long_horizon --cycles 30 --lr-slow 2e-5 --reward-mode sparse --kl-topk 0 --max-utterance-tokens 48 --sleep-max-utterance-tokens 64 --no-persist-optimizer --no-adaptive-kl-base --no-advantage-baseline --no-downweight-leading-format
 
 # Step C: 単一シード アブレーション & 双子実験 + OOD 10問定性比較（runs/twin_divergence/ を生成）
 .venv/bin/python -m experiments.ablation_collapse
@@ -239,7 +239,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv/bin/python -m experiments.null_control_and_multiseed --seeds 42 100 2026 7 314 --cycles 16
 .venv/bin/python -m experiments.eval_perplexity --twin-a runs/null_control_multiseed/seed_42/twin_A/plastic_weights.pt --twin-b runs/null_control_multiseed/seed_42/twin_B/plastic_weights.pt
 
-# Step E: Base vs Instruct 直接対照 + Top-k KL + 3シード逆転学習 + Sham + 100サイクル超長期実測
+# Step E: Base vs Instruct 直接対照（--reuse-base-runs は全設定・provenance 厳密一致時のみ再利用、既定は新規育成）+ Top-k KL + 3シード逆転学習 + Sham + 100サイクル超長期実測
 .venv/bin/python -m experiments.base_vs_instruct --seeds 42 100 2026
 .venv/bin/python -m experiments.benchmark_topk_kl --topk 128
 .venv/bin/python -m experiments.reversal_learning --seeds 42 100 2026 --cycles-per-phase 15

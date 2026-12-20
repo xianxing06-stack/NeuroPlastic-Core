@@ -81,6 +81,11 @@ def _run_reversal_organism(
         downweight_leading_format=True,
         aging_window_cycles=5,
         aging_min_delta_norm=1e-4,
+        provenance={
+            "reward_mode": reward_mode,
+            "phase1_mode": phase1_mode,
+            "phase2_mode": phase2_mode,
+        },
         sleep_config=SleepConfig(
             lr_slow=lr_slow,
             weight_decay=weight_decay,

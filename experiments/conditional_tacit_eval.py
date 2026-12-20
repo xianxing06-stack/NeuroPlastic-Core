@@ -256,6 +256,11 @@ def _train_conditional_organism(
         aging_window_cycles=5,
         aging_min_delta_norm=1e-4,
         min_replay_per_cycle=2,
+        provenance={
+            "reward_mode": reward_mode,
+            "regime": regime,
+            "enable_repetition_penalty": True,
+        },
         sleep_config=SleepConfig(
             lr_slow=lr_slow,
             weight_decay=weight_decay,

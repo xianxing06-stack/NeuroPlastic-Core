@@ -88,6 +88,7 @@ def _run_ablation_for_seed(
             neuromod_enabled=neuromod_on,
             kl_anchors_enabled=kl_on,
             generate_probe_samples_on_sleep=False,
+            provenance={"reward_mode": "sparse", "env_mode": "A", "condition": key},
             sleep_config=SleepConfig(
                 lr_slow=lr_slow,
                 epochs=2,
@@ -194,6 +195,7 @@ def _run_twins_for_seed(
             neuromod_enabled=True,
             kl_anchors_enabled=True,
             generate_probe_samples_on_sleep=False,
+            provenance={"reward_mode": "sparse", "env_mode": env_mode},
             sleep_config=SleepConfig(
                 lr_slow=lr_slow,
                 epochs=2,

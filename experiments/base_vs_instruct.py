@@ -24,14 +24,21 @@ import math
 import re
 import shutil
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
 
-from core.lifecycle import NeuroPlasticOrganism, OrganismConfig, set_global_seed
-from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
+from core.lifecycle import (
+    NeuroPlasticOrganism,
+    OrganismConfig,
+    diff_config_dicts,
+    resolve_sleep_config,
+    set_global_seed,
+)
+from core.plastic_layer import PlasticConfig, PlasticModelController, load_base_model_and_tokenizer
 from core.sleep import ProbeEvaluator, SleepConfig, jensen_shannon_divergence
 from envs.survival_env import (
     NEUTRAL_PROBES,
@@ -101,8 +108,10 @@ def _validate_reusable_state(
     leading_format_weight: float = 0.0,
     leading_format_kl_boost: float = 2.5,
     cache_anchor_logprobs: bool = True,
+    expected_config: OrganismConfig | None = None,
+    expected_plastic_config: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
-    """Strictly verify that a candidate reusable `state.json` matches ALL target regime and provenance parameters."""
+    """Strictly verify that a candidate reusable `state.json` matches ALL OrganismConfig, SleepConfig, and provenance fields."""
     if not isinstance(saved_state, dict):
         return False, "state.json is not a dict"
     if int(saved_state.get("seed", -1)) != int(seed):
@@ -117,72 +126,82 @@ def _validate_reusable_state(
     if alive and int(saved_state.get("heartbeat", -1)) != expected_hb:
         return False, f"heartbeat mismatch ({saved_state.get('heartbeat')} != {expected_hb})"
 
-    if model_name is not None or reward_mode is not None or env_mode is not None:
-        prov = saved_state.get("provenance")
+    prov = saved_state.get("provenance")
+    if model_name is not None or reward_mode is not None or env_mode is not None or expected_plastic_config is not None:
         if not isinstance(prov, dict):
-            return False, "missing provenance block in state.json (cannot verify model/reward/env identity)"
+            return False, "missing provenance block in state.json (cannot verify model/reward/env/plastic identity)"
         if model_name is not None and str(prov.get("model_name", "")) != str(model_name):
             return False, f"model_name mismatch ({prov.get('model_name')!r} != {model_name!r})"
         if reward_mode is not None and str(prov.get("reward_mode", "")) != str(reward_mode):
             return False, f"reward_mode mismatch ({prov.get('reward_mode')!r} != {reward_mode!r})"
         if env_mode is not None and str(prov.get("env_mode", "")) != str(env_mode):
             return False, f"env_mode mismatch ({prov.get('env_mode')!r} != {env_mode!r})"
+        exp_pc = expected_plastic_config if expected_plastic_config is not None else PlasticConfig().to_dict()
+        saved_pc = prov.get("plastic_config")
+        if not isinstance(saved_pc, dict):
+            return False, "missing provenance.plastic_config block in state.json"
+        pc_diffs = diff_config_dicts(saved_pc, exp_pc, strict_keys=True, prefix="plastic_config.")
+        if pc_diffs:
+            return False, f"provenance mismatch ({'; '.join(pc_diffs)})"
 
     cfg = saved_state.get("config")
     if not isinstance(cfg, dict):
         return False, "missing config block in state.json"
-    if int(cfg.get("sleep_interval", -1)) != int(heartbeats_per_cycle):
-        return False, f"sleep_interval mismatch ({cfg.get('sleep_interval')} != {heartbeats_per_cycle})"
-    if not math.isclose(float(cfg.get("lr_fast", -1.0)), float(lr_fast), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"lr_fast mismatch ({cfg.get('lr_fast')} != {lr_fast})"
-    if not math.isclose(float(cfg.get("kl_max_threshold", -1.0)), float(kl_max_threshold), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"kl_max_threshold mismatch ({cfg.get('kl_max_threshold')} != {kl_max_threshold})"
-    if int(cfg.get("max_context_tokens", -1)) != int(max_context_tokens):
-        return False, f"max_context_tokens mismatch ({cfg.get('max_context_tokens')} != {max_context_tokens})"
-    if int(cfg.get("max_utterance_tokens", -1)) != int(max_utterance_tokens):
-        return False, f"max_utterance_tokens mismatch ({cfg.get('max_utterance_tokens')} != {max_utterance_tokens})"
-    if bool(cfg.get("use_advantage_baseline", False)) != bool(use_advantage_baseline):
-        return False, f"use_advantage_baseline mismatch ({cfg.get('use_advantage_baseline')} != {use_advantage_baseline})"
-    if bool(cfg.get("downweight_leading_format", False)) != bool(downweight_leading_format):
-        return False, f"downweight_leading_format mismatch ({cfg.get('downweight_leading_format')} != {downweight_leading_format})"
-    if not math.isclose(float(cfg.get("leading_format_weight", -1.0)), float(leading_format_weight), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"leading_format_weight mismatch ({cfg.get('leading_format_weight')} != {leading_format_weight})"
-    if not math.isclose(float(cfg.get("leading_format_kl_boost", -1.0)), float(leading_format_kl_boost), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"leading_format_kl_boost mismatch ({cfg.get('leading_format_kl_boost')} != {leading_format_kl_boost})"
-
-    scfg = cfg.get("sleep_config")
-    if not isinstance(scfg, dict):
+    if not isinstance(cfg.get("sleep_config"), dict):
         return False, "missing sleep_config block in state.json"
-    if not math.isclose(float(scfg.get("lr_slow", -1.0)), float(lr_slow), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"lr_slow mismatch ({scfg.get('lr_slow')} != {lr_slow})"
-    if int(scfg.get("epochs", -1)) != int(sleep_epochs):
-        return False, f"sleep_epochs mismatch ({scfg.get('epochs')} != {sleep_epochs})"
-    if not math.isclose(float(scfg.get("weight_decay", -1.0)), float(weight_decay), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"weight_decay mismatch ({scfg.get('weight_decay')} != {weight_decay})"
-    if bool(scfg.get("persist_optimizer", False)) != bool(persist_optimizer):
-        return False, f"persist_optimizer mismatch ({scfg.get('persist_optimizer')} != {persist_optimizer})"
-    if not math.isclose(float(scfg.get("kl_prev_weight", -1.0)), float(kl_prev_weight), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"kl_prev_weight mismatch ({scfg.get('kl_prev_weight')} != {kl_prev_weight})"
-    if not math.isclose(float(scfg.get("kl_base_weight", -1.0)), float(kl_base_weight), rel_tol=1e-9, abs_tol=1e-12):
-        return False, f"kl_base_weight mismatch ({scfg.get('kl_base_weight')} != {kl_base_weight})"
-    if bool(scfg.get("enable_kl_anchors", False)) != bool(enable_kl_anchors):
-        return False, f"enable_kl_anchors mismatch ({scfg.get('enable_kl_anchors')} != {enable_kl_anchors})"
-    if int(scfg.get("max_replay_items", -1)) != int(max_replay_items):
-        return False, f"max_replay_items mismatch ({scfg.get('max_replay_items')} != {max_replay_items})"
-    if int(scfg.get("grad_accum_steps", -1)) != int(grad_accum_steps):
-        return False, f"grad_accum_steps mismatch ({scfg.get('grad_accum_steps')} != {grad_accum_steps})"
-    if int(scfg.get("kl_topk", -1)) != int(kl_topk):
-        return False, f"kl_topk mismatch ({scfg.get('kl_topk')} != {kl_topk})"
-    if bool(scfg.get("adaptive_kl_base", False)) != bool(adaptive_kl_base):
-        return False, f"adaptive_kl_base mismatch ({scfg.get('adaptive_kl_base')} != {adaptive_kl_base})"
-    if bool(scfg.get("cache_anchor_logprobs", False)) != bool(cache_anchor_logprobs):
-        return False, f"cache_anchor_logprobs mismatch ({scfg.get('cache_anchor_logprobs')} != {cache_anchor_logprobs})"
-    exp_s_ctx = int(max_context_tokens if sleep_max_context_tokens is None else sleep_max_context_tokens)
-    exp_s_utt = int(max_utterance_tokens if sleep_max_utterance_tokens is None else sleep_max_utterance_tokens)
-    if scfg.get("max_context_tokens") is None or int(scfg.get("max_context_tokens", -1)) != exp_s_ctx:
-        return False, f"sleep_config.max_context_tokens mismatch ({scfg.get('max_context_tokens')} != {exp_s_ctx})"
-    if scfg.get("max_utterance_tokens") is None or int(scfg.get("max_utterance_tokens", -1)) != exp_s_utt:
-        return False, f"sleep_config.max_utterance_tokens mismatch ({scfg.get('max_utterance_tokens')} != {exp_s_utt})"
+
+    if expected_config is not None:
+        exp_cfg_dict = expected_config.to_dict()
+        exp_cfg_dict["sleep_config"] = asdict(resolve_sleep_config(expected_config))
+    else:
+        exp_s_ctx = int(max_context_tokens if sleep_max_context_tokens is None else sleep_max_context_tokens)
+        exp_s_utt = int(max_utterance_tokens if sleep_max_utterance_tokens is None else sleep_max_utterance_tokens)
+        exp_cfg_dict = OrganismConfig(
+            agent_id="",
+            run_dir="",
+            seed=int(seed),
+            lr_fast=float(lr_fast),
+            sleep_interval=int(heartbeats_per_cycle),
+            kl_max_threshold=float(kl_max_threshold),
+            min_entropy_ratio=0.50,
+            max_context_tokens=int(max_context_tokens),
+            max_utterance_tokens=int(max_utterance_tokens),
+            neuromod_enabled=True,
+            kl_anchors_enabled=bool(enable_kl_anchors),
+            generate_probe_samples_on_sleep=False,
+            use_advantage_baseline=bool(use_advantage_baseline),
+            downweight_leading_format=bool(downweight_leading_format),
+            leading_format_weight=float(leading_format_weight),
+            leading_format_kl_boost=float(leading_format_kl_boost),
+            sleep_config=SleepConfig(
+                lr_slow=float(lr_slow),
+                weight_decay=float(weight_decay),
+                epochs=int(sleep_epochs),
+                kl_prev_weight=float(kl_prev_weight),
+                kl_base_weight=float(kl_base_weight),
+                max_replay_items=int(max_replay_items),
+                grad_accum_steps=int(grad_accum_steps),
+                max_context_tokens=exp_s_ctx,
+                max_utterance_tokens=exp_s_utt,
+                enable_kl_anchors=bool(enable_kl_anchors),
+                persist_optimizer=bool(persist_optimizer),
+                cache_anchor_logprobs=bool(cache_anchor_logprobs),
+                kl_topk=int(kl_topk),
+                adaptive_kl_base=bool(adaptive_kl_base),
+                downweight_leading_format=bool(downweight_leading_format),
+                leading_format_weight=float(leading_format_weight),
+                leading_format_kl_boost=float(leading_format_kl_boost),
+            ),
+        ).to_dict()
+
+    cfg_diffs = diff_config_dicts(
+        cfg,
+        exp_cfg_dict,
+        ignore_keys=frozenset({"agent_id", "run_dir", "provenance"}),
+        strict_keys=True,
+    )
+    if cfg_diffs:
+        return False, f"config mismatch ({'; '.join(cfg_diffs)})"
     return True, "ok"
 
 
@@ -257,6 +276,34 @@ def _evaluate_model_arm(
         twin_action_lps: dict[str, torch.Tensor] = {}
 
         for twin_key, env_mode in (("twin_A", "A"), ("twin_B", "B")):
+            target_cfg = OrganismConfig(
+                agent_id=f"{arm_key}_{twin_key}_s{seed}",
+                run_dir=str(runs_root / arm_key / f"seed_{seed}" / twin_key),
+                seed=seed,
+                lr_fast=lr_fast,
+                sleep_interval=heartbeats_per_cycle,
+                kl_max_threshold=kl_max_threshold,
+                min_entropy_ratio=0.50,
+                neuromod_enabled=True,
+                kl_anchors_enabled=True,
+                generate_probe_samples_on_sleep=False,
+                provenance={
+                    "model_name": model_name,
+                    "reward_mode": reward_mode,
+                    "dense_reward": bool(dense_reward),
+                    "env_mode": env_mode,
+                },
+                sleep_config=SleepConfig(
+                    lr_slow=lr_slow,
+                    weight_decay=weight_decay,
+                    epochs=sleep_epochs,
+                    max_replay_items=24,
+                    grad_accum_steps=4,
+                    enable_kl_anchors=True,
+                    persist_optimizer=persist_optimizer,
+                    cache_anchor_logprobs=True,
+                ),
+            )
             reused = False
             reused_path = (
                 reuse_weights_dir / f"seed_{seed}" / twin_key / "plastic_weights.pt"
@@ -287,6 +334,8 @@ def _evaluate_model_arm(
                     model_name=model_name,
                     reward_mode=reward_mode,
                     env_mode=env_mode,
+                    expected_config=target_cfg,
+                    expected_plastic_config=controller.config.to_dict(),
                 )
                 if ok_reuse:
                     can_reuse = True
@@ -331,35 +380,7 @@ def _evaluate_model_arm(
             if not reused:
                 set_global_seed(seed)
                 controller.reset_plastic_layers(seed=seed)
-                cfg = OrganismConfig(
-                    agent_id=f"{arm_key}_{twin_key}_s{seed}",
-                    run_dir=str(runs_root / arm_key / f"seed_{seed}" / twin_key),
-                    seed=seed,
-                    lr_fast=lr_fast,
-                    sleep_interval=heartbeats_per_cycle,
-                    kl_max_threshold=kl_max_threshold,
-                    min_entropy_ratio=0.50,
-                    neuromod_enabled=True,
-                    kl_anchors_enabled=True,
-                    generate_probe_samples_on_sleep=False,
-                    provenance={
-                        "model_name": model_name,
-                        "reward_mode": reward_mode,
-                        "dense_reward": bool(dense_reward),
-                        "env_mode": env_mode,
-                    },
-                    sleep_config=SleepConfig(
-                        lr_slow=lr_slow,
-                        weight_decay=weight_decay,
-                        epochs=sleep_epochs,
-                        max_replay_items=24,
-                        grad_accum_steps=4,
-                        enable_kl_anchors=True,
-                        persist_optimizer=persist_optimizer,
-                        cache_anchor_logprobs=True,
-                    ),
-                )
-                org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg)
+                org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, target_cfg)
                 env = SurvivalEnv(
                     mode=env_mode,  # type: ignore[arg-type]
                     seed=seed,
@@ -755,7 +776,12 @@ def main() -> None:
         "--reuse-base-runs",
         type=str,
         default="",
-        help="Optional directory of strictly matching Base runs to reuse (validated against state.json; default: train fresh).",
+        help=(
+            "Optional directory of Base runs to reuse. Only checkpoints whose full OrganismConfig, "
+            "SleepConfig, and provenance (model_name, reward_mode, env_mode, plastic_config) match "
+            "strictly are reused (e.g., 16-cycle embedding null_control_multiseed runs are refused "
+            "when running 8-cycle dense base_vs_instruct); default trains fresh."
+        ),
     )
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()

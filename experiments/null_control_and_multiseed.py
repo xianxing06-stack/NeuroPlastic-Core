@@ -207,6 +207,12 @@ def run_null_control_and_multiseed(
                 generate_probe_samples_on_sleep=False,
                 use_advantage_baseline=use_advantage_baseline,
                 downweight_leading_format=downweight_leading_format,
+                provenance={
+                    "model_name": model_name,
+                    "reward_mode": reward_mode,
+                    "dense_reward": bool(dense_reward),
+                    "env_mode": env_mode,
+                },
                 sleep_config=SleepConfig(
                     lr_slow=lr_slow,
                     weight_decay=weight_decay,

@@ -18,7 +18,7 @@ import inspect
 import math
 import random
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any, Callable
 
 import torch
@@ -195,8 +195,8 @@ class SleepConfig:
     max_replay_items: int = 24
     grad_accum_steps: int = 4
     neg_nll_cap: float = 6.0
-    max_context_tokens: int | None = None
-    max_utterance_tokens: int | None = None
+    max_context_tokens: int = 256
+    max_utterance_tokens: int = 48
     enable_kl_anchors: bool = True
     washout_factor: float = 0.20
     persist_optimizer: bool = True
@@ -211,6 +211,17 @@ class SleepConfig:
     leading_format_kl_boost: float = 2.5
     contrastive_pair_shuffle: bool = True
 
+    def __new__(cls, *args: Any, **kwargs: Any) -> SleepConfig:
+        obj = super().__new__(cls)
+        explicit: set[str] = set()
+        init_field_names = [f.name for f in fields(cls) if f.init]
+        for idx, name in enumerate(init_field_names):
+            if name in ("max_context_tokens", "max_utterance_tokens"):
+                if name in kwargs or len(args) > idx:
+                    explicit.add(name)
+        object.__setattr__(obj, "_explicit_token_fields", frozenset(explicit))
+        return obj
+
 
 class SleepConsolidator:
     """Consolidates salient replay memories into the Slow plastic layer with dual KL anchors.
@@ -223,15 +234,13 @@ class SleepConsolidator:
 
     def __init__(self, config: SleepConfig | None = None) -> None:
         self.config = SleepConfig(**asdict(config)) if config is not None else SleepConfig()
-        if self.config.max_context_tokens is None:
-            self.config.max_context_tokens = 256
-        if self.config.max_utterance_tokens is None:
-            self.config.max_utterance_tokens = 48
-        if int(self.config.max_context_tokens) <= 0 or int(self.config.max_utterance_tokens) <= 0:
-            raise ValueError(
-                f"SleepConfig token limits must be > 0 "
-                f"(got max_context_tokens={self.config.max_context_tokens}, max_utterance_tokens={self.config.max_utterance_tokens})."
-            )
+        for fname in ("max_context_tokens", "max_utterance_tokens"):
+            val = getattr(self.config, fname)
+            if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+                raise ValueError(
+                    f"SleepConfig token limits must be positive integers "
+                    f"(got {fname}={val!r})."
+                )
         self._optimizer: torch.optim.Optimizer | None = None
         self._optimizer_key: tuple[int, tuple[int, ...]] | None = None
         # Stores either full-vocab FP16 `[T, V]` (kl_topk==0) or compact `(top_idx[T,k] int32, top_logq[T,k] fp16)`.

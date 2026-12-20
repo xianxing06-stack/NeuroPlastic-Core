@@ -125,6 +125,12 @@ def run_ablation(
             min_entropy_ratio=0.50,
             neuromod_enabled=cond["neuromod_enabled"],
             kl_anchors_enabled=cond["kl_anchors_enabled"],
+            provenance={
+                "model_name": model_name,
+                "reward_mode": "sparse",
+                "env_mode": "A",
+                "condition": key,
+            },
             sleep_config=SleepConfig(
                 lr_slow=lr_slow,
                 epochs=2,

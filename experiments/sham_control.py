@@ -131,6 +131,12 @@ def run_sham_control(
                 downweight_leading_format=True,
                 leading_format_weight=0.0,
                 leading_format_kl_boost=2.5,
+                provenance={
+                    "model_name": model_name,
+                    "reward_mode": reward_mode,
+                    "env_mode": env_mode,
+                    "sham_control": True,
+                },
                 sleep_config=SleepConfig(
                     lr_slow=lr_slow,
                     weight_decay=weight_decay,

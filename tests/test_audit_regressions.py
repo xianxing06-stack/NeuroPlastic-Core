@@ -246,7 +246,11 @@ def test_config_sync_and_zero_weight_loss_mask() -> None:
 
 
 def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
-    """#11a & #9: Default SleepConfig inherits OrganismConfig limits; explicit SleepConfig overrides are preserved."""
+    """#11a, #9 & Round4-#7: Public SleepConfig defaults stay 256/48; implicit inherits OrganismConfig; explicit is preserved."""
+    sc_pub = SleepConfig()
+    assert sc_pub.max_context_tokens == 256
+    assert sc_pub.max_utterance_tokens == 48
+
     _, tok, ctrl, probe_eval = _make_toy_setup()
     cfg_default = OrganismConfig(
         agent_id="sync-real-test",
@@ -270,8 +274,8 @@ def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
     org2 = NeuroPlasticOrganism(ctrl2, tok2, probe_eval2, cfg_custom)
     assert org2.sleep_consolidator.config.max_utterance_tokens == 64
 
-    # Even when SleepConfig explicitly sets 48 (old default) while OrganismConfig sets 64,
-    # the explicit SleepConfig override MUST be preserved (None sentinel semantics).
+    # Even when SleepConfig explicitly sets 48 (equal to public default) while OrganismConfig sets 64,
+    # the explicit SleepConfig override MUST be preserved via `_explicit_token_fields`.
     _, tok3, ctrl3, probe_eval3 = _make_toy_setup()
     cfg_explicit_48 = OrganismConfig(
         agent_id="sync-explicit48-test",
@@ -289,7 +293,29 @@ def test_organism_init_syncs_sleep_token_limits(tmp_path: Path) -> None:
 
 
 def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
-    """#1 & #3: `_validate_reusable_state` must reject ANY mismatched provenance, hyperparam, or KL setting."""
+    """#1, #3 & Round4-#2: `_validate_reusable_state` rejects ANY mismatched OrganismConfig, SleepConfig, or provenance field."""
+    full_cfg = OrganismConfig(
+        agent_id="base_twin_A_s42",
+        run_dir="runs/unused",
+        seed=42,
+        lr_fast=4e-4,
+        sleep_interval=12,
+        kl_max_threshold=2.0,
+        min_entropy_ratio=0.50,
+        neuromod_enabled=True,
+        kl_anchors_enabled=True,
+        generate_probe_samples_on_sleep=False,
+        sleep_config=SleepConfig(
+            lr_slow=3.5e-5,
+            weight_decay=0.01,
+            epochs=1,
+            max_replay_items=24,
+            grad_accum_steps=4,
+            enable_kl_anchors=True,
+            persist_optimizer=False,
+            cache_anchor_logprobs=True,
+        ),
+    ).to_dict()
     good_state = {
         "seed": 42,
         "status": "alive",
@@ -299,34 +325,9 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
             "model_name": "Qwen/Qwen3-1.7B-Base",
             "reward_mode": "dense",
             "env_mode": "A",
+            "plastic_config": PlasticConfig().to_dict(),
         },
-        "config": {
-            "sleep_interval": 12,
-            "lr_fast": 4e-4,
-            "kl_max_threshold": 2.0,
-            "max_context_tokens": 256,
-            "max_utterance_tokens": 48,
-            "use_advantage_baseline": True,
-            "downweight_leading_format": True,
-            "leading_format_weight": 0.0,
-            "leading_format_kl_boost": 2.5,
-            "sleep_config": {
-                "lr_slow": 3.5e-5,
-                "epochs": 1,
-                "weight_decay": 0.01,
-                "persist_optimizer": False,
-                "kl_prev_weight": 0.35,
-                "kl_base_weight": 0.15,
-                "enable_kl_anchors": True,
-                "max_replay_items": 24,
-                "grad_accum_steps": 4,
-                "kl_topk": 128,
-                "adaptive_kl_base": True,
-                "cache_anchor_logprobs": True,
-                "max_context_tokens": 256,
-                "max_utterance_tokens": 48,
-            },
-        },
+        "config": full_cfg,
     }
     common_kw = dict(
         seed=42,
@@ -342,10 +343,10 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
         reward_mode="dense",
         env_mode="A",
     )
-    ok, _ = _validate_reusable_state(good_state, **common_kw)
-    assert ok is True
+    ok, reason = _validate_reusable_state(good_state, **common_kw)
+    assert ok is True, reason
 
-    # Provenance mismatches (Instruct model, wrong reward_mode, wrong env_mode, or missing provenance)
+    # Provenance mismatches (Instruct model, wrong reward_mode, wrong env_mode, plastic_config, or missing provenance)
     no_prov = {k: v for k, v in good_state.items() if k != "provenance"}
     ok_np, reason_np = _validate_reusable_state(no_prov, **common_kw)
     assert ok_np is False and "provenance" in reason_np
@@ -357,6 +358,15 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
         mut_p = {**good_state, "provenance": {**good_state["provenance"], pkey: bad_p}}
         ok_p, reason_p = _validate_reusable_state(mut_p, **common_kw)
         assert ok_p is False and pkey in reason_p
+    bad_pc = {
+        **good_state,
+        "provenance": {
+            **good_state["provenance"],
+            "plastic_config": {**good_state["provenance"]["plastic_config"], "slow_rank": 64},
+        },
+    }
+    ok_pc, reason_pc = _validate_reusable_state(bad_pc, **common_kw)
+    assert ok_pc is False and "slow_rank" in reason_pc
 
     # 16-cycle null_control_multiseed state must be rejected for an 8-cycle comparison
     ok_c, reason_c = _validate_reusable_state(dict(good_state, sleep_cycle=16), **common_kw)
@@ -368,16 +378,23 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
     ok_dead, _ = _validate_reusable_state(dict(good_state, status="dead", sleep_cycle=99), **common_kw)
     assert ok_dead is False
 
-    # Top-level config format-mask mismatches must be rejected
+    # Top-level config mismatches (including previously unchecked generation/replay/gating fields) must ALL be rejected
     for cfield, cbad in (
         ("downweight_leading_format", False),
         ("leading_format_kl_boost", 99.0),
+        ("temperature", 0.1),
+        ("top_p", 0.5),
+        ("max_context_turns", 9),
+        ("neuromod_enabled", False),
+        ("kl_anchors_enabled", False),
+        ("checkpoint_every_heartbeat", False),
+        ("replay_max_size", 50),
     ):
         mut_c = {**good_state, "config": {**good_state["config"], cfield: cbad}}
         ok_cm, reason_cm = _validate_reusable_state(mut_c, **common_kw)
         assert ok_cm is False and cfield in reason_cm
 
-    # SleepConfig KL/replay/accum/cache/token-limit mismatches must all be rejected
+    # SleepConfig mismatches (including washout_factor, contrastive_pair_shuffle, kl_base_max_weight) must ALL be rejected
     for field_name, bad_val in (
         ("persist_optimizer", True),
         ("kl_prev_weight", 0.0),
@@ -388,6 +405,9 @@ def test_base_vs_instruct_reuse_validation_rejects_mismatched_regime() -> None:
         ("cache_anchor_logprobs", False),
         ("max_context_tokens", 999),
         ("max_utterance_tokens", 99),
+        ("washout_factor", 0.9),
+        ("contrastive_pair_shuffle", False),
+        ("kl_base_max_weight", 0.5),
     ):
         mutated = {
             **good_state,
@@ -494,8 +514,10 @@ def test_wikitext2_cache_legacy_fallback_offline(tmp_path: Path, monkeypatch: py
     assert res == ["X" * 85, "Y" * 90]
 
 
-def test_persist_fast_on_heartbeat_false_and_conditional_rep_guardrail(tmp_path: Path) -> None:
-    """Mid-cycle sidecar writes can be disabled for ultra-long runs, and repetition penalty is optional."""
+def test_checkpoint_every_heartbeat_false_and_conditional_rep_guardrail(tmp_path: Path) -> None:
+    """Round4-#3 & #6: `checkpoint_every_heartbeat=False` defers all disk writes to sleep boundaries; rep penalty optional."""
+    import json
+
     from core.neuromod import TelemetryNeuromodulator
     from envs.conditional_env import ConditionalTacitEnv
 
@@ -506,15 +528,29 @@ def test_persist_fast_on_heartbeat_false_and_conditional_rep_guardrail(tmp_path:
         run_dir=str(run_dir),
         seed=9,
         sleep_interval=4,
-        persist_fast_on_heartbeat=False,
+        kl_max_threshold=10.0,
+        checkpoint_every_heartbeat=False,
         generate_probe_samples_on_sleep=False,
     )
     org = NeuroPlasticOrganism(ctrl, tok, pe, cfg)
     env = _FixedEnv()
     for _ in range(3):
         org.heartbeat(env, auto_sleep=True)
-    # Zero mid-cycle sidecar files written
+    # Zero mid-cycle sidecar files written AND state.json stays aligned with last sleep boundary (hb=0)
     assert list(run_dir.glob("fast_state*.pt")) == []
+    saved_mid = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+    assert org.state["heartbeat"] == 3
+    assert saved_mid["heartbeat"] == 0
+
+    # Simulating mid-cycle crash: resume rolls back cleanly to hb=0 without split-brain
+    _, tok_r, ctrl_r, pe_r = _make_toy_setup()
+    org_resumed = NeuroPlasticOrganism(ctrl_r, tok_r, pe_r, cfg)
+    assert org_resumed.state["heartbeat"] == 0
+
+    # Completing the sleep boundary (hb=4) persists plastic_weights.pt + state.json atomically
+    org.heartbeat(env, auto_sleep=True)
+    saved_sleep = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+    assert saved_sleep["heartbeat"] == 4 and saved_sleep["sleep_cycle"] == 1
 
     # ConditionalTacitEnv: high repetition triggers symmetric anti-collapse penalty by default,
     # and can be disabled for strict antisymmetry even on degenerate loops.
@@ -531,3 +567,82 @@ def test_persist_fast_on_heartbeat_false_and_conditional_rep_guardrail(tmp_path:
     _, tn_off = env_n_off.step(rep_utt)
     _, ti_off = env_i_off.step(rep_utt)
     assert mod.compute_reward(tn_off) == pytest.approx(-mod.compute_reward(ti_off), abs=1e-6)
+
+
+def test_resume_full_config_provenance_and_legacy_sidecar_crash_recovery(tmp_path: Path) -> None:
+    """Round4-#1 & #4: Resume checks ALL config/sleep/provenance fields (no empty bypass) and promotes legacy fast_state.pt safely."""
+    _, tok1, ctrl1, pe1 = _make_toy_setup()
+    run_dir = tmp_path / "full_guard_org"
+    base_kw: dict[str, Any] = dict(
+        agent_id="full-guard-test",
+        run_dir=str(run_dir),
+        seed=23,
+        sleep_interval=4,
+        kl_max_threshold=10.0,
+        generate_probe_samples_on_sleep=False,
+        provenance={"reward_mode": "dense", "env_mode": "A"},
+        sleep_config=SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True),
+    )
+    org1 = NeuroPlasticOrganism(ctrl1, tok1, pe1, OrganismConfig(**base_kw))
+    env = _FixedEnv()
+    for _ in range(6):
+        org1.heartbeat(env, auto_sleep=True)
+
+    # 1) Previously missed top-level & sleep_config fields must ALL be rejected on resume
+    for top_mut, pat in (
+        ({"temperature": 0.1}, "temperature"),
+        ({"top_p": 0.5}, "top_p"),
+        ({"max_context_turns": 9}, "max_context_turns"),
+        ({"neuromod_enabled": False}, "neuromod_enabled"),
+        ({"kl_anchors_enabled": False}, "kl_anchors_enabled"),
+        ({"checkpoint_every_heartbeat": False}, "checkpoint_every_heartbeat"),
+        ({"replay_max_size": 50}, "replay_max_size"),
+    ):
+        kw = {**base_kw, **top_mut, "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True)}
+        _, t, c, p = _make_toy_setup()
+        with pytest.raises(ValueError, match=pat):
+            NeuroPlasticOrganism(c, t, p, OrganismConfig(**kw))
+
+    for slp_mut, pat in (
+        ({"max_replay_items": 8}, "max_replay_items"),
+        ({"grad_accum_steps": 2}, "grad_accum_steps"),
+        ({"washout_factor": 0.5}, "washout_factor"),
+        ({"contrastive_pair_shuffle": False}, "contrastive_pair_shuffle"),
+    ):
+        kw = {
+            **base_kw,
+            "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True, **slp_mut),
+        }
+        _, t, c, p = _make_toy_setup()
+        with pytest.raises(ValueError, match=pat):
+            NeuroPlasticOrganism(c, t, p, OrganismConfig(**kw))
+
+    # 2) Empty provenance on resume MUST NOT bypass saved provenance keys
+    kw_empty_prov = {
+        **base_kw,
+        "provenance": {},
+        "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True),
+    }
+    _, t_ep, c_ep, p_ep = _make_toy_setup()
+    with pytest.raises(ValueError, match="provenance mismatch"):
+        NeuroPlasticOrganism(c_ep, t_ep, p_ep, OrganismConfig(**kw_empty_prov))
+
+    # 3) Legacy fast_state.pt resume MUST atomically promote to fast_state_hb6.pt before cleanup
+    # so an immediate crash right after resume remains 100% recoverable on a second resume.
+    hb6 = run_dir / "fast_state_hb6.pt"
+    legacy = run_dir / "fast_state.pt"
+    assert hb6.is_file()
+    hb6.rename(legacy)
+    assert not hb6.exists() and legacy.is_file()
+
+    # First resume from legacy fast_state.pt (then simulate immediate crash with 0 new heartbeats)
+    _, t_r1, c_r1, p_r1 = _make_toy_setup()
+    ok_kw1 = {**base_kw, "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True)}
+    NeuroPlasticOrganism(c_r1, t_r1, p_r1, OrganismConfig(**ok_kw1))
+    assert hb6.is_file() and not legacy.exists()
+
+    # Second resume immediately after simulated crash MUST succeed cleanly
+    _, t_r2, c_r2, p_r2 = _make_toy_setup()
+    ok_kw2 = {**base_kw, "sleep_config": SleepConfig(lr_slow=1e-3, epochs=1, kl_topk=32, persist_optimizer=True)}
+    org_r2 = NeuroPlasticOrganism(c_r2, t_r2, p_r2, OrganismConfig(**ok_kw2))
+    assert org_r2.state["heartbeat"] == 6 and org_r2.state["sleep_cycle"] == 1

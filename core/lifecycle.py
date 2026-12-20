@@ -17,6 +17,8 @@ import math
 import os
 import random
 import re
+import shutil
+import tempfile
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -90,13 +92,124 @@ class OrganismConfig:
     leading_format_kl_boost: float = 2.5
     aging_window_cycles: int = 5
     aging_min_delta_norm: float = 1e-4
-    persist_fast_on_heartbeat: bool = True
+    # When True, persists a crash-safe copy-on-write Fast sidecar (`fast_state_hb{hb}.pt`)
+    # plus `state.json` on every awake heartbeat. When False, defers ALL checkpoint writes
+    # (`plastic_weights.pt` + `state.json`) to birth, sleep boundaries, and death so ultra-long
+    # runs avoid gigabytes of mid-cycle I/O (unexpected mid-cycle crashes roll back up to 1 cycle
+    # to the last completed sleep boundary with zero split-brain).
+    checkpoint_every_heartbeat: bool = True
     provenance: dict[str, Any] = field(default_factory=dict)
     sleep_config: SleepConfig = field(default_factory=SleepConfig)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         return d
+
+
+def resolve_sleep_config(config: OrganismConfig) -> SleepConfig:
+    """Pure helper resolving `SleepConfig` defaults/synchronization from `OrganismConfig`."""
+    for fname in ("max_context_tokens", "max_utterance_tokens"):
+        val = getattr(config, fname)
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+            raise ValueError(
+                f"OrganismConfig token limits must be positive integers (got {fname}={val!r})."
+            )
+    explicit_tok_fields: frozenset[str] = getattr(
+        config.sleep_config, "_explicit_token_fields", frozenset()
+    )
+    sleep_cfg = SleepConfig(**asdict(config.sleep_config))
+    sleep_cfg.enable_kl_anchors = bool(config.kl_anchors_enabled)
+    sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
+    # Inherit OrganismConfig token limits only when SleepConfig left them at implicit defaults;
+    # any explicit SleepConfig value (even if equal to 256/48) or post-init override is preserved.
+    if (
+        "max_context_tokens" not in explicit_tok_fields
+        and sleep_cfg.max_context_tokens == SleepConfig.max_context_tokens
+    ):
+        sleep_cfg.max_context_tokens = int(config.max_context_tokens)
+    if (
+        "max_utterance_tokens" not in explicit_tok_fields
+        and sleep_cfg.max_utterance_tokens == SleepConfig.max_utterance_tokens
+    ):
+        sleep_cfg.max_utterance_tokens = int(config.max_utterance_tokens)
+    sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
+    sleep_cfg.leading_format_weight = float(config.leading_format_weight)
+    sleep_cfg.leading_format_kl_boost = float(config.leading_format_kl_boost)
+    return sleep_cfg
+
+
+def _values_equal(sv: Any, cv: Any) -> bool:
+    if isinstance(sv, bool) or isinstance(cv, bool):
+        return isinstance(sv, bool) and isinstance(cv, bool) and sv == cv
+    if isinstance(sv, (int, float)) and isinstance(cv, (int, float)):
+        return math.isclose(float(sv), float(cv), rel_tol=1e-9, abs_tol=1e-12)
+    if isinstance(sv, (list, tuple)) and isinstance(cv, (list, tuple)):
+        return len(sv) == len(cv) and all(_values_equal(a, b) for a, b in zip(sv, cv))
+    return bool(sv == cv)
+
+
+def diff_config_dicts(
+    saved: dict[str, Any],
+    current: dict[str, Any],
+    *,
+    ignore_keys: frozenset[str] = frozenset(),
+    strict_keys: bool = False,
+    defaults: dict[str, Any] | None = None,
+    prefix: str = "",
+) -> list[str]:
+    """Recursively compare two serialized config/provenance dicts and return mismatch descriptions.
+
+    - Handles bool vs int distinction strictly (`True` != `1`) even inside lists/tuples.
+    - Compares numeric values (`int`/`float`) with `math.isclose(rel_tol=1e-9, abs_tol=1e-12)`.
+    - When `strict_keys=True`, missing keys on either side are reported as mismatches.
+    - When `strict_keys=False` and `defaults` is provided, keys absent from a legacy `saved`
+      dict are tolerated ONLY when `current[k]` equals `defaults[k]`.
+    """
+    mismatches: list[str] = []
+    saved_norm = dict(saved)
+    if not prefix and "persist_fast_on_heartbeat" in saved_norm:
+        legacy_val = saved_norm.pop("persist_fast_on_heartbeat")
+        if "checkpoint_every_heartbeat" in saved_norm:
+            if not _values_equal(legacy_val, saved_norm["checkpoint_every_heartbeat"]):
+                mismatches.append(
+                    f"conflicting keys persist_fast_on_heartbeat={legacy_val!r} vs "
+                    f"checkpoint_every_heartbeat={saved_norm['checkpoint_every_heartbeat']!r}"
+                )
+        else:
+            saved_norm["checkpoint_every_heartbeat"] = legacy_val
+
+    keys = (set(saved_norm.keys()) | set(current.keys())) if (strict_keys or defaults is not None) else set(saved_norm.keys())
+    for k in sorted(keys):
+        if not prefix and k in ignore_keys:
+            continue
+        full_key = f"{prefix}{k}"
+        if k not in saved_norm:
+            if strict_keys:
+                mismatches.append(f"{full_key} missing in saved (current={current[k]!r})")
+            elif defaults is not None and k in defaults and not _values_equal(current[k], defaults[k]):
+                mismatches.append(
+                    f"{full_key} missing in legacy saved but current={current[k]!r} != default={defaults[k]!r}"
+                )
+            continue
+        if k not in current:
+            mismatches.append(f"{full_key} missing in current (saved={saved_norm[k]!r})")
+            continue
+        sv = saved_norm[k]
+        cv = current[k]
+        if isinstance(sv, dict) and isinstance(cv, dict):
+            sub_defaults = defaults.get(k) if isinstance(defaults, dict) and isinstance(defaults.get(k), dict) else None
+            mismatches.extend(
+                diff_config_dicts(
+                    sv,
+                    cv,
+                    strict_keys=strict_keys,
+                    defaults=sub_defaults,
+                    prefix=f"{full_key}.",
+                )
+            )
+        elif not _values_equal(sv, cv):
+            mismatches.append(f"{full_key} saved={sv!r} != current={cv!r}")
+    return mismatches
 
 
 def set_global_seed(seed: int) -> None:
@@ -124,22 +237,7 @@ class NeuroPlasticOrganism:
         self.config = config
         self.neuromod = neuromodulator or TelemetryNeuromodulator()
 
-        if int(config.max_context_tokens) <= 0 or int(config.max_utterance_tokens) <= 0:
-            raise ValueError(
-                f"OrganismConfig token limits must be > 0 "
-                f"(got max_context_tokens={config.max_context_tokens}, max_utterance_tokens={config.max_utterance_tokens})."
-            )
-        sleep_cfg = SleepConfig(**asdict(config.sleep_config))
-        sleep_cfg.enable_kl_anchors = bool(config.kl_anchors_enabled)
-        sleep_cfg.neg_nll_cap = float(config.neg_nll_cap)
-        # Resolve None sentinel to OrganismConfig limits; explicit integer values on SleepConfig are preserved.
-        if sleep_cfg.max_context_tokens is None:
-            sleep_cfg.max_context_tokens = int(config.max_context_tokens)
-        if sleep_cfg.max_utterance_tokens is None:
-            sleep_cfg.max_utterance_tokens = int(config.max_utterance_tokens)
-        sleep_cfg.downweight_leading_format = bool(config.downweight_leading_format)
-        sleep_cfg.leading_format_weight = float(config.leading_format_weight)
-        sleep_cfg.leading_format_kl_boost = float(config.leading_format_kl_boost)
+        sleep_cfg = resolve_sleep_config(config)
         self.sleep_consolidator = SleepConsolidator(config=sleep_cfg)
         # Keep resolved sleep_config synchronized inside config for accurate serialization & validation.
         self.config.sleep_config = sleep_cfg
@@ -238,8 +336,17 @@ class NeuroPlasticOrganism:
         target = self._fast_sidecar_path(heartbeat)
         return self.controller.save_fast_state(target, metadata=meta)
 
+    def _build_provenance(self) -> dict[str, Any]:
+        """Build canonical provenance dict stamped at birth and verified symmetrically on resume."""
+        prov = dict(self.config.provenance)
+        model_name_attr = getattr(getattr(self.controller.model, "config", None), "_name_or_path", None)
+        if model_name_attr and "model_name" not in prov:
+            prov["model_name"] = str(model_name_attr)
+        prov.setdefault("plastic_config", self.controller.config.to_dict())
+        return prov
+
     def _validate_resume_config(self) -> None:
-        """Verify critical immutable organism parameters match persisted `state.json` on resume."""
+        """Strictly verify ALL OrganismConfig, SleepConfig, and provenance fields match `state.json` on resume."""
         saved_agent = self.state.get("agent_id")
         if saved_agent is not None and str(saved_agent) != str(self.config.agent_id):
             raise ValueError(
@@ -251,64 +358,40 @@ class NeuroPlasticOrganism:
                 f"Resume config mismatch for '{self.config.agent_id}': seed saved={saved_seed} != current={self.config.seed}."
             )
         saved_cfg = self.state.get("config")
-        if not isinstance(saved_cfg, dict):
-            return
-        int_fields = ("sleep_interval", "max_context_tokens", "max_utterance_tokens")
-        for fld in int_fields:
-            if fld in saved_cfg and int(saved_cfg[fld]) != int(getattr(self.config, fld)):
-                raise ValueError(
-                    f"Resume config mismatch for '{self.config.agent_id}': "
-                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
-                )
-        float_fields = ("kl_max_threshold", "lr_fast", "leading_format_weight", "leading_format_kl_boost")
-        for fld in float_fields:
-            if fld in saved_cfg and not math.isclose(
-                float(saved_cfg[fld]), float(getattr(self.config, fld)), rel_tol=1e-9, abs_tol=1e-12
-            ):
-                raise ValueError(
-                    f"Resume config mismatch for '{self.config.agent_id}': "
-                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
-                )
-        bool_fields = ("neuromod_enabled", "kl_anchors_enabled", "use_advantage_baseline", "downweight_leading_format")
-        for fld in bool_fields:
-            if fld in saved_cfg and bool(saved_cfg[fld]) != bool(getattr(self.config, fld)):
-                raise ValueError(
-                    f"Resume config mismatch for '{self.config.agent_id}': "
-                    f"{fld} saved={saved_cfg[fld]} != current={getattr(self.config, fld)}."
-                )
+        if not isinstance(saved_cfg, dict) or not saved_cfg:
+            raise ValueError(
+                f"Resume config invalid for '{self.config.agent_id}': missing or empty config block in state.json."
+            )
+        if not isinstance(saved_cfg.get("sleep_config"), dict) or not saved_cfg["sleep_config"]:
+            raise ValueError(
+                f"Resume config invalid for '{self.config.agent_id}': missing or empty sleep_config block in state.json."
+            )
+        cur_cfg = self.config.to_dict()
+        default_cfg = OrganismConfig(agent_id=self.config.agent_id, run_dir=self.config.run_dir).to_dict()
+        cfg_diffs = diff_config_dicts(
+            saved_cfg,
+            cur_cfg,
+            ignore_keys=frozenset({"run_dir", "provenance"}),
+            strict_keys=False,
+            defaults=default_cfg,
+        )
+        if cfg_diffs:
+            raise ValueError(
+                f"Resume config mismatch for '{self.config.agent_id}': {'; '.join(cfg_diffs)}"
+            )
 
-        saved_scfg = saved_cfg.get("sleep_config")
-        if isinstance(saved_scfg, dict):
-            cur_scfg = self.sleep_consolidator.config
-            for sfld in ("epochs", "kl_topk", "max_context_tokens", "max_utterance_tokens"):
-                if sfld in saved_scfg and saved_scfg[sfld] is not None and int(saved_scfg[sfld]) != int(getattr(cur_scfg, sfld)):
-                    raise ValueError(
-                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
-                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
-                    )
-            for sfld in ("lr_slow", "weight_decay", "kl_prev_weight", "kl_base_weight"):
-                if sfld in saved_scfg and not math.isclose(
-                    float(saved_scfg[sfld]), float(getattr(cur_scfg, sfld)), rel_tol=1e-9, abs_tol=1e-12
-                ):
-                    raise ValueError(
-                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
-                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
-                    )
-            for sfld in ("enable_kl_anchors", "persist_optimizer", "adaptive_kl_base", "cache_anchor_logprobs"):
-                if sfld in saved_scfg and bool(saved_scfg[sfld]) != bool(getattr(cur_scfg, sfld)):
-                    raise ValueError(
-                        f"Resume sleep_config mismatch for '{self.config.agent_id}': "
-                        f"{sfld} saved={saved_scfg[sfld]} != current={getattr(cur_scfg, sfld)}."
-                    )
-
-        saved_prov = self.state.get("provenance")
-        if isinstance(saved_prov, dict) and isinstance(self.config.provenance, dict):
-            for pfld, cur_val in self.config.provenance.items():
-                if pfld in saved_prov and saved_prov[pfld] != cur_val:
-                    raise ValueError(
-                        f"Resume provenance mismatch for '{self.config.agent_id}': "
-                        f"{pfld} saved={saved_prov[pfld]!r} != current={cur_val!r}."
-                    )
+        if "provenance" in self.state:
+            saved_prov = self.state["provenance"]
+            if not isinstance(saved_prov, dict):
+                raise ValueError(
+                    f"Resume provenance invalid for '{self.config.agent_id}': expected dict, got {type(saved_prov).__name__}."
+                )
+            cur_prov = self._build_provenance()
+            prov_diffs = diff_config_dicts(saved_prov, cur_prov, strict_keys=True)
+            if prov_diffs:
+                raise ValueError(
+                    f"Resume provenance mismatch for '{self.config.agent_id}': {'; '.join(prov_diffs)}"
+                )
 
     def _initialize_or_resume(self) -> None:
         if self.state_path.exists():
@@ -357,6 +440,29 @@ class NeuroPlasticOrganism:
                                 f"!= state.json (hb={state_hb}, sc={state_sc})."
                             )
                         rng_source_meta = fast_meta
+                        # Crash-safe legacy migration: atomically promote legacy `fast_state.pt` to
+                        # `fast_state_hb{state_hb}.pt` BEFORE cleaning up stale sidecars so an
+                        # immediate post-resume crash remains 100% recoverable.
+                        if sidecar_path == self.fast_weights_path and not hb_sidecar.exists():
+                            tmp_promote: Path | None = None
+                            try:
+                                with tempfile.NamedTemporaryFile(
+                                    mode="wb",
+                                    dir=str(self.run_dir),
+                                    prefix=f".{hb_sidecar.name}.",
+                                    suffix=".tmp",
+                                    delete=False,
+                                ) as dst_f:
+                                    tmp_promote = Path(dst_f.name)
+                                    with sidecar_path.open("rb") as src_f:
+                                        shutil.copyfileobj(src_f, dst_f)
+                                    dst_f.flush()
+                                    os.fsync(dst_f.fileno())
+                                atomic_replace(tmp_promote, hb_sidecar)
+                            finally:
+                                if tmp_promote is not None and tmp_promote.exists():
+                                    with contextlib.suppress(OSError):
+                                        tmp_promote.unlink()
                         self._cleanup_stale_fast_sidecars(keep_heartbeat=state_hb)
                     else:
                         raise RuntimeError(
@@ -405,11 +511,7 @@ class NeuroPlasticOrganism:
             generate_samples=False,
         )
         initial_entropy = float(init_probe["entropy"])
-        provenance = dict(self.config.provenance)
-        model_name_attr = getattr(getattr(self.controller.model, "config", None), "_name_or_path", None)
-        if model_name_attr and "model_name" not in provenance:
-            provenance["model_name"] = str(model_name_attr)
-        provenance.setdefault("plastic_config", self.controller.config.to_dict())
+        provenance = self._build_provenance()
         self.state = {
             "agent_id": self.config.agent_id,
             "seed": self.config.seed,
@@ -766,7 +868,7 @@ class NeuroPlasticOrganism:
             result["alive"] = self.is_alive
         else:
             self.state["replay_items"] = self.replay_buffer.to_serializable()
-            if self.config.persist_fast_on_heartbeat:
+            if self.config.checkpoint_every_heartbeat:
                 self._save_fast_checkpoint(
                     sleep_cycle=int(self.state["sleep_cycle"]),
                     heartbeat=hb,

@@ -341,6 +341,11 @@ def run_twin_divergence(
             min_entropy_ratio=0.50,
             neuromod_enabled=True,
             kl_anchors_enabled=True,
+            provenance={
+                "model_name": model_name,
+                "reward_mode": "sparse",
+                "env_mode": env_mode,
+            },
             sleep_config=SleepConfig(
                 lr_slow=lr_slow,
                 epochs=2,

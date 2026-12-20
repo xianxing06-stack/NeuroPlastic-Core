@@ -62,7 +62,8 @@ def run_long_horizon(
     use_advantage_baseline: bool = True,
     downweight_leading_format: bool = True,
     max_utterance_tokens: int = 48,
-    persist_fast_on_heartbeat: bool = False,
+    sleep_max_utterance_tokens: int | None = None,
+    checkpoint_every_heartbeat: bool = False,
     load_in_4bit: bool = False,
     cpu: bool = False,
     output_dir: str = "results",
@@ -109,7 +110,7 @@ def run_long_horizon(
         neuromod_enabled=True,
         kl_anchors_enabled=True,
         generate_probe_samples_on_sleep=False,
-        persist_fast_on_heartbeat=persist_fast_on_heartbeat,
+        checkpoint_every_heartbeat=checkpoint_every_heartbeat,
         use_advantage_baseline=use_advantage_baseline,
         downweight_leading_format=downweight_leading_format,
         leading_format_weight=0.0 if downweight_leading_format else 1.0,
@@ -128,6 +129,11 @@ def run_long_horizon(
             epochs=sleep_epochs,
             max_replay_items=24,
             grad_accum_steps=4,
+            **(
+                {"max_utterance_tokens": int(sleep_max_utterance_tokens)}
+                if sleep_max_utterance_tokens is not None
+                else {}
+            ),
             enable_kl_anchors=True,
             persist_optimizer=persist_optimizer,
             cache_anchor_logprobs=True,
@@ -279,7 +285,12 @@ def run_long_horizon(
             "use_advantage_baseline": use_advantage_baseline,
             "downweight_leading_format": downweight_leading_format,
             "max_utterance_tokens": max_utterance_tokens,
-            "persist_fast_on_heartbeat": persist_fast_on_heartbeat,
+            "sleep_max_utterance_tokens": (
+                int(sleep_max_utterance_tokens)
+                if sleep_max_utterance_tokens is not None
+                else int(max_utterance_tokens)
+            ),
+            "checkpoint_every_heartbeat": checkpoint_every_heartbeat,
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -384,11 +395,16 @@ def main() -> None:
     parser.add_argument("--kl-topk", type=int, default=128)
     parser.add_argument("--reward-mode", type=str, choices=("sparse", "dense", "embedding"), default="embedding")
     parser.add_argument("--max-utterance-tokens", type=int, default=48)
+    parser.add_argument("--sleep-max-utterance-tokens", type=int, default=None)
     parser.add_argument("--no-persist-optimizer", action="store_true")
     parser.add_argument("--no-adaptive-kl-base", action="store_true")
     parser.add_argument("--no-advantage-baseline", action="store_true")
     parser.add_argument("--no-downweight-leading-format", action="store_true")
-    parser.add_argument("--persist-fast-on-heartbeat", action="store_true")
+    parser.add_argument(
+        "--checkpoint-every-heartbeat",
+        action="store_true",
+        help="Persist copy-on-write Fast sidecar + state.json on every awake heartbeat (default: checkpoint on sleep/death only; mid-cycle crash rolls back up to 1 cycle).",
+    )
     parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--output-dir", type=str, default="results")
@@ -418,7 +434,8 @@ def main() -> None:
         use_advantage_baseline=not args.no_advantage_baseline,
         downweight_leading_format=not args.no_downweight_leading_format,
         max_utterance_tokens=args.max_utterance_tokens,
-        persist_fast_on_heartbeat=args.persist_fast_on_heartbeat,
+        sleep_max_utterance_tokens=args.sleep_max_utterance_tokens,
+        checkpoint_every_heartbeat=args.checkpoint_every_heartbeat,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         output_dir=args.output_dir,
