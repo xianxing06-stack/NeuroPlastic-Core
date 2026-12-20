@@ -767,7 +767,7 @@ def main() -> None:
 
     from experiments.conditional_tacit_eval import plot_conditional_tacit
 
-    for prefix in ("conditional_tacit_phase4a", "conditional_tacit_phase4b"):
+    for prefix in ("conditional_tacit_phase4a", "conditional_tacit_phase4b", "conditional_tacit_phase4c"):
         ct_path = res_dir / f"{prefix}.json"
         if ct_path.exists():
             ct_data = json.loads(ct_path.read_text(encoding="utf-8"))

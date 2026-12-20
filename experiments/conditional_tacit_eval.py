@@ -23,6 +23,7 @@ import argparse
 import gc
 import json
 import math
+import os
 import shutil
 import time
 from pathlib import Path
@@ -37,7 +38,7 @@ import torch
 import torch.nn.functional as F
 
 from core.lifecycle import NeuroPlasticOrganism, OrganismConfig, set_global_seed
-from core.plastic_layer import PlasticModelController, load_base_model_and_tokenizer
+from core.plastic_layer import PlasticModelController, atomic_replace, load_base_model_and_tokenizer
 from core.sleep import ProbeEvaluator, SleepConfig
 from envs.conditional_env import (
     CONDITIONAL_INDOMAIN_PAIRS,
@@ -177,27 +178,110 @@ def _mean_sd(vals: list[float]) -> dict[str, float]:
     return {"mean": float(np.mean(arr)), "sd": sd, "n": int(arr.size)}
 
 
+def _exact_sign_flip_perm_p(arr: np.ndarray, seed: int = 202604) -> float:
+    """Two-sided sign-flip permutation p-value (exact 2^N for N <= 16, deterministic MC for N > 16)."""
+    n = int(arr.size)
+    if n <= 0:
+        return 1.0
+    obs = abs(float(np.mean(arr)))
+    if obs <= 1e-12:
+        return 1.0
+    if n <= 16:
+        ints = np.arange(1 << n, dtype=np.uint32)[:, None]
+        bits = (ints >> np.arange(n, dtype=np.uint32)) & 1
+        signs = np.where(bits == 1, 1.0, -1.0)
+        perm_means = np.abs(signs @ arr) / float(n)
+        return float(np.mean(perm_means >= obs - 1e-12))
+    rng = np.random.default_rng(seed)
+    n_perm = 100_000
+    signs = rng.choice(np.array([-1.0, 1.0]), size=(n_perm, n))
+    perm_means = np.abs(signs @ arr) / float(n)
+    return float((np.sum(perm_means >= obs - 1e-12) + 1) / (n_perm + 1))
+
+
+def _bootstrap_ci95(arr: np.ndarray, n_boot: int = 10_000, seed: int = 202604) -> tuple[float, float]:
+    n = int(arr.size)
+    if n <= 1:
+        v = float(arr[0]) if n == 1 else 0.0
+        return (v, v)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(n_boot, n))
+    means = np.mean(arr[idx], axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return (float(lo), float(hi))
+
+
+def _holm_bonferroni(p_values: list[float]) -> list[float]:
+    """Step-down Holm-Bonferroni adjusted p-values preserving original order."""
+    m = len(p_values)
+    if m == 0:
+        return []
+    indexed = sorted(enumerate(p_values), key=lambda kv: float(kv[1]))
+    adj = [1.0] * m
+    running_max = 0.0
+    for rank, (orig_idx, p) in enumerate(indexed):
+        val = min(1.0, float(p) * float(m - rank))
+        running_max = max(running_max, val)
+        adj[orig_idx] = running_max
+    return adj
+
+
 def _paired_stats(diffs: list[float]) -> dict[str, float]:
     arr = np.asarray([v for v in diffs if math.isfinite(v)], dtype=np.float64)
     n = int(arr.size)
     if n == 0:
-        return {"mean": 0.0, "sd": 0.0, "ci95_lo": 0.0, "ci95_hi": 0.0, "t_stat": 0.0, "p_two_sided": 1.0, "hedges_g": 0.0}
+        return {
+            "mean": 0.0,
+            "sd": 0.0,
+            "ci95_lo": 0.0,
+            "ci95_hi": 0.0,
+            "boot_ci95_lo": 0.0,
+            "boot_ci95_hi": 0.0,
+            "t_stat": 0.0,
+            "p_two_sided": 1.0,
+            "p_perm_exact_two_sided": 1.0,
+            "wilcoxon_stat": 0.0,
+            "p_wilcoxon_two_sided": 1.0,
+            "hedges_g": 0.0,
+        }
     mean = float(np.mean(arr))
     if n == 1:
-        return {"mean": mean, "sd": 0.0, "ci95_lo": mean, "ci95_hi": mean, "t_stat": 0.0, "p_two_sided": 1.0, "hedges_g": 0.0}
+        return {
+            "mean": mean,
+            "sd": 0.0,
+            "ci95_lo": mean,
+            "ci95_hi": mean,
+            "boot_ci95_lo": mean,
+            "boot_ci95_hi": mean,
+            "t_stat": 0.0,
+            "p_two_sided": 1.0,
+            "p_perm_exact_two_sided": 1.0,
+            "wilcoxon_stat": 0.0,
+            "p_wilcoxon_two_sided": 1.0,
+            "hedges_g": 0.0,
+        }
     sd = float(np.std(arr, ddof=1))
     se = sd / math.sqrt(n)
     t_stat = mean / se if se > 1e-12 else 0.0
+    wilcoxon_stat = 0.0
+    p_wilcoxon = 1.0
     try:
         from scipy import stats as sp_stats  # type: ignore[import-untyped]
 
         p_val = float(sp_stats.t.sf(abs(t_stat), df=n - 1) * 2.0)
         t_crit = float(sp_stats.t.ppf(0.975, df=n - 1))
+        if np.any(np.abs(arr) > 1e-12):
+            try:
+                w_res = sp_stats.wilcoxon(arr, zero_method="wilcox", alternative="two-sided", method="exact")
+            except Exception:
+                w_res = sp_stats.wilcoxon(arr, zero_method="wilcox", alternative="two-sided")
+            wilcoxon_stat = float(w_res.statistic)
+            p_wilcoxon = float(w_res.pvalue)
     except Exception:
-        # Exact fallback via normal approximation if scipy unavailable
         p_val = float(math.erfc(abs(t_stat) / math.sqrt(2.0)))
         t_crit = 1.96
-    # Small-sample Hedges' g correction J(df) = 1 - 3 / (4*df - 1)
+    p_perm = _exact_sign_flip_perm_p(arr)
+    boot_lo, boot_hi = _bootstrap_ci95(arr)
     df = n - 1
     j_corr = 1.0 - 3.0 / max(1.0, 4.0 * df - 1.0)
     hedges_g = (mean / sd) * j_corr if sd > 1e-12 else 0.0
@@ -206,10 +290,95 @@ def _paired_stats(diffs: list[float]) -> dict[str, float]:
         "sd": sd,
         "ci95_lo": mean - t_crit * se,
         "ci95_hi": mean + t_crit * se,
+        "boot_ci95_lo": boot_lo,
+        "boot_ci95_hi": boot_hi,
         "t_stat": t_stat,
         "p_two_sided": p_val,
+        "p_perm_exact_two_sided": p_perm,
+        "wilcoxon_stat": wilcoxon_stat,
+        "p_wilcoxon_two_sided": p_wilcoxon,
         "hedges_g": hedges_g,
     }
+
+
+def _extract_milestone_summary(
+    per_seed: dict[str, Any],
+    seed_list: list[int],
+    target_cycle: int,
+    include_sham: bool,
+) -> dict[str, Any] | None:
+    """Aggregate paired Delta CSI stats at an intermediate cycle milestone (e.g. c=20) from recorded trajectories."""
+    def _val_at(seed_key: str, regime: str, field: str) -> float | None:
+        traj = per_seed.get(seed_key, {}).get(regime, {}).get("trajectory", [])
+        row = next((r for r in traj if int(r.get("cycle", -1)) == int(target_cycle)), None)
+        return float(row[field]) if row is not None and field in row else None
+
+    out: dict[str, Any] = {"cycle": int(target_cycle)}
+    for bench_key, field in (("in_domain", "delta_csi_id"), ("ood", "delta_csi_ood")):
+        n_vals, i_vals, sh_vals = [], [], []
+        for s in seed_list:
+            sk = str(s)
+            nv = _val_at(sk, "normal", field)
+            iv = _val_at(sk, "inverted", field)
+            if nv is None or iv is None:
+                return None
+            n_vals.append(nv)
+            i_vals.append(iv)
+            if include_sham:
+                sv = _val_at(sk, "sham", field)
+                if sv is None:
+                    return None
+                sh_vals.append(sv)
+        inter = [a - b for a, b in zip(n_vals, i_vals)]
+        blk: dict[str, Any] = {
+            "normal_delta_csi": _mean_sd(n_vals),
+            "inverted_delta_csi": _mean_sd(i_vals),
+            "interaction": _paired_stats(inter),
+            "normal_pos_count": sum(1 for v in n_vals if v > 0.0),
+            "inverted_neg_count": sum(1 for v in i_vals if v < 0.0),
+            "normal_gt_inverted_count": sum(1 for v in inter if v > 0.0),
+        }
+        if include_sham:
+            blk["sham_delta_csi"] = _mean_sd(sh_vals)
+            blk["normal_minus_sham"] = _paired_stats([a - b for a, b in zip(n_vals, sh_vals)])
+            blk["inverted_minus_sham"] = _paired_stats([a - b for a, b in zip(i_vals, sh_vals)])
+        out[bench_key] = blk
+
+    p_t = _holm_bonferroni([out["in_domain"]["interaction"]["p_two_sided"], out["ood"]["interaction"]["p_two_sided"]])
+    p_perm = _holm_bonferroni(
+        [
+            out["in_domain"]["interaction"]["p_perm_exact_two_sided"],
+            out["ood"]["interaction"]["p_perm_exact_two_sided"],
+        ]
+    )
+    for idx, bench_key in enumerate(("in_domain", "ood")):
+        out[bench_key]["interaction"]["p_holm_t"] = p_t[idx]
+        out[bench_key]["interaction"]["p_holm_perm"] = p_perm[idx]
+    return out
+
+
+def _load_valid_partial_progress(partial_path: Path, expected_sig: dict[str, Any]) -> dict[str, Any]:
+    """Load validated per-seed partial progress JSON if its experiment signature matches strictly."""
+    if not partial_path.is_file():
+        return {}
+    try:
+        payload = json.loads(partial_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {}
+    if not isinstance(payload, dict) or payload.get("signature") != expected_sig:
+        return {}
+    ps = payload.get("per_seed")
+    return dict(ps) if isinstance(ps, dict) else {}
+
+
+def _save_partial_progress(partial_path: Path, signature: dict[str, Any], per_seed: dict[str, Any]) -> None:
+    partial_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = partial_path.with_name(f".{partial_path.name}.{os.getpid()}.tmp")
+    tmp.write_text(
+        json.dumps({"signature": signature, "per_seed": per_seed}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    atomic_replace(tmp, partial_path)
 
 
 def _train_conditional_organism(
@@ -256,6 +425,7 @@ def _train_conditional_organism(
         aging_window_cycles=5,
         aging_min_delta_norm=1e-4,
         min_replay_per_cycle=2,
+        checkpoint_every_heartbeat=False,
         provenance={
             "reward_mode": reward_mode,
             "regime": regime,
@@ -429,6 +599,8 @@ def plot_conditional_tacit(report: dict[str, Any], output_path: Path) -> None:
         ax1.plot(c_s, m_s, color="#64748B", marker="^", linestyle="--", linewidth=1.8, markersize=4.0, label="Sham Control (Random Sign)")
         if len(seeds) > 1:
             ax1.fill_between(c_s, m_s - s_s, m_s + s_s, color="#64748B", alpha=0.14)
+    if max_cycle > 20:
+        ax1.axvline(20, color="#94A3B8", linestyle=":", linewidth=1.2, label="Phase 4b Milestone (c=20)")
     ax1.set_title("OOD Context-Sensitivity (Delta CSI) Trajectory")
     ax1.set_xlabel("Sleep Cycle (12 Heartbeats / Cycle)")
     ax1.set_ylabel("Delta CSI = [LO(X) - LO(Y)] - Base")
@@ -493,9 +665,11 @@ def plot_conditional_tacit(report: dict[str, Any], output_path: Path) -> None:
     ax3.set_title("Per-Domain Unseen OOD Transfer")
 
     int_ood = agg["ood"]["interaction"]["mean"]
+    p_ood_perm = agg["ood"]["interaction"].get("p_perm_exact_two_sided", agg["ood"]["interaction"].get("p_two_sided", 1.0))
     fig.suptitle(
-        f"NeuroPlastic-Core Conditional Tacit Knowledge (N={len(seeds)} Seeds, {max_cycle} Cycles) — OOD Interaction = {int_ood:+.4f}",
-        fontsize=12.4,
+        f"NeuroPlastic-Core Conditional Tacit Knowledge (N={len(seeds)} Seeds, {max_cycle} Cycles) — "
+        f"OOD Interaction = {int_ood:+.4f} (p_perm={p_ood_perm:.4f})",
+        fontsize=12.0,
         fontweight="bold",
         y=1.02,
     )
@@ -513,7 +687,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
     lines = [
         "# NeuroPlastic-Core — Conditional Tacit-Knowledge Acquisition Report (Delta CSI)",
         "",
-        f"- **Model**: `{report['runtime']['model_name']}` ({report['runtime']['dtype']} on `{report['runtime']['device']}`)",
+        f"- **Model**: `{report['runtime']['model_name']}` ({report['runtime']['dtype']} on `{report['runtime']['device']}`, commit `{report['runtime'].get('git_commit', 'unknown')}`)",
         f"- **Seeds**: `{seeds_str}` (`N={n_seeds}`) | **Horizon**: `{report['cycles']} cycles x {report['heartbeats_per_cycle']} hb = {report['cycles']*report['heartbeats_per_cycle']} hb`",
         f"- **Regime**: `lr_slow={report['hyperparams']['lr_slow']}, epochs={report['hyperparams'].get('sleep_epochs', 2)}, wd={report['hyperparams']['weight_decay']}, kl_topk={report['hyperparams']['kl_topk']}, reward={report['hyperparams']['reward_mode']}`",
         f"- **Survival**: `{sm['alive_organisms']}` | **Total Aging Warns**: `{sm['total_aging_warning_cycles']}` | **Base SHA-256 Immutable**: `{report['base_weights_strictly_immutable']}`",
@@ -559,6 +733,56 @@ def _render_markdown(report: dict[str, Any]) -> str:
                 f"| {label} | `{blk['base_csi']:+.4f}` | `{nm['mean']:+.4f} +/- {nm['sd']:.4f}` | "
                 f"`{iv['mean']:+.4f} +/- {iv['sd']:.4f}` | **`{itx['mean']:+.4f} +/- {itx['sd']:.4f}`** | "
                 f"`{signs}` | `t={itx['t_stat']:.3f}` (`p={itx['p_two_sided']:.4f}`) | `{itx['hedges_g']:+.3f}` |"
+            )
+
+    lines.extend(
+        [
+            "",
+            "### 1b. Non-Parametric, Multiple-Testing & Direct Real-vs-Sham Contrasts",
+            "",
+            "| Benchmark | Exact Perm `p` (Holm) | Wilcoxon `p` (Holm) | Paired `t` Holm `p` | Bootstrap 95% CI (`N - I`) | `Normal - Sham` (`p_perm`) | `Inverted - Sham` (`p_perm`) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
+    )
+    for label, key in (("In-Domain Paired Probes", "in_domain"), ("Unseen OOD Paired Dilemmas", "ood")):
+        blk = sm[key]
+        itx = blk["interaction"]
+        ci_str = f"[`{itx.get('boot_ci95_lo', itx['ci95_lo']):+.4f}`, `{itx.get('boot_ci95_hi', itx['ci95_hi']):+.4f}`]"
+        if has_sham and "normal_minus_sham" in blk and "inverted_minus_sham" in blk:
+            ns = blk["normal_minus_sham"]
+            ins = blk["inverted_minus_sham"]
+            ns_str = f"`{ns['mean']:+.4f}` (`p={ns['p_perm_exact_two_sided']:.4f}`)"
+            ins_str = f"`{ins['mean']:+.4f}` (`p={ins['p_perm_exact_two_sided']:.4f}`)"
+        else:
+            ns_str = "—"
+            ins_str = "—"
+        lines.append(
+            f"| {label} | `{itx.get('p_perm_exact_two_sided', 1.0):.4f}` (`{itx.get('p_holm_perm', 1.0):.4f}`) | "
+            f"`{itx.get('p_wilcoxon_two_sided', 1.0):.4f}` (`{itx.get('p_holm_wilcoxon', 1.0):.4f}`) | "
+            f"`{itx.get('p_holm_t', itx['p_two_sided']):.4f}` | {ci_str} | {ns_str} | {ins_str} |"
+        )
+
+    ms20 = sm.get("milestone_c20")
+    if isinstance(ms20, dict):
+        lines.extend(
+            [
+                "",
+                "### 1c. Pre-Registered Milestone Snapshot at Cycle 20 (Replication of Phase 4b Horizon)",
+                "",
+                "| Benchmark (`c=20`) | Normal Delta CSI | Inverted Delta CSI | **Interaction (`N - I`)** | Signs (`N>I`) | Paired `t` (`p` / Holm) | Exact Perm `p` (Holm) | Hedges' `g` |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ]
+        )
+        for label, key in (("In-Domain Paired Probes", "in_domain"), ("Unseen OOD Paired Dilemmas", "ood")):
+            mblk = ms20[key]
+            mitx = mblk["interaction"]
+            lines.append(
+                f"| {label} | `{mblk['normal_delta_csi']['mean']:+.4f} +/- {mblk['normal_delta_csi']['sd']:.4f}` | "
+                f"`{mblk['inverted_delta_csi']['mean']:+.4f} +/- {mblk['inverted_delta_csi']['sd']:.4f}` | "
+                f"**`{mitx['mean']:+.4f} +/- {mitx['sd']:.4f}`** | `{mblk['normal_gt_inverted_count']}/{n_seeds}` | "
+                f"`t={mitx['t_stat']:.3f}` (`{mitx['p_two_sided']:.4f}` / `{mitx.get('p_holm_t', mitx['p_two_sided']):.4f}`) | "
+                f"`{mitx['p_perm_exact_two_sided']:.4f}` (`{mitx.get('p_holm_perm', mitx['p_perm_exact_two_sided']):.4f}`) | "
+                f"`{mitx['hedges_g']:+.3f}` |"
             )
 
     lines.extend(
@@ -624,6 +848,8 @@ def run_conditional_tacit_eval(
     kl_max_threshold: float = 2.0,
     kl_topk: int = 128,
     reward_mode: RewardMode = "embedding",
+    gradient_checkpointing: bool = True,
+    resume_partial: bool = False,
     load_in_4bit: bool = False,
     cpu: bool = False,
     quick: bool = False,
@@ -641,7 +867,8 @@ def run_conditional_tacit_eval(
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     runs_root = Path(runs_dir)
-    if runs_root.exists():
+    partial_path = runs_root / "partial_progress.json"
+    if not resume_partial and runs_root.exists():
         shutil.rmtree(runs_root)
     runs_root.mkdir(parents=True, exist_ok=True)
 
@@ -649,7 +876,7 @@ def run_conditional_tacit_eval(
         model_name=model_name,
         load_in_4bit=load_in_4bit,
         prefer_bf16=True,
-        gradient_checkpointing=True,
+        gradient_checkpointing=gradient_checkpointing,
         device="cpu" if cpu else None,
     )
     controller = PlasticModelController(model)
@@ -679,15 +906,37 @@ def run_conditional_tacit_eval(
     regimes: tuple[ConditionalRegime, ...] = (
         ("normal", "inverted", "sham") if include_sham else ("normal", "inverted")
     )
-    per_seed: dict[str, Any] = {}
+    partial_sig: dict[str, Any] = {
+        "model_name": model_name,
+        "git_commit": runtime_info.get("git_commit", "unknown"),
+        "cycles": cycles,
+        "heartbeats_per_cycle": heartbeats_per_cycle,
+        "include_sham": include_sham,
+        "quick": quick,
+        "lr_fast": lr_fast,
+        "lr_slow": lr_slow,
+        "sleep_epochs": sleep_epochs,
+        "weight_decay": weight_decay,
+        "kl_max_threshold": kl_max_threshold,
+        "kl_topk": kl_topk,
+        "reward_mode": reward_mode,
+    }
+    per_seed: dict[str, Any] = _load_valid_partial_progress(partial_path, partial_sig) if resume_partial else {}
     for s in seed_list:
+        sk = str(s)
+        if resume_partial and sk in per_seed and all(rg in per_seed[sk] for rg in regimes):
+            print(f"\n================ CONDITIONAL TACIT SEED {s}: RESUMED FROM PARTIAL PROGRESS ================", flush=True)
+            continue
         print(
             f"\n================ CONDITIONAL TACIT SEED {s} ({cycles}c x {heartbeats_per_cycle}hb) ================",
             flush=True,
         )
-        per_seed[str(s)] = {}
+        per_seed[sk] = {}
         for rg in regimes:
-            per_seed[str(s)][rg] = _train_conditional_organism(
+            seed_rg_dir = runs_root / f"seed_{s}" / rg
+            if seed_rg_dir.exists():
+                shutil.rmtree(seed_rg_dir)
+            per_seed[sk][rg] = _train_conditional_organism(
                 regime=rg,
                 seed=s,
                 controller=controller,
@@ -706,8 +955,10 @@ def run_conditional_tacit_eval(
                 kl_max_threshold=kl_max_threshold,
                 kl_topk=kl_topk,
                 reward_mode=reward_mode,
-                run_dir=runs_root / f"seed_{s}" / rg,
+                run_dir=seed_rg_dir,
             )
+        if resume_partial:
+            _save_partial_progress(partial_path, partial_sig, per_seed)
 
     base_immutable = base_hashes_before == controller.base_weight_hashes()
     all_orgs = [per_seed[str(s)][rg] for s in seed_list for rg in regimes]
@@ -730,10 +981,36 @@ def run_conditional_tacit_eval(
         if include_sham:
             sh_vals = [float(per_seed[str(s)]["sham"][key]["delta_csi"]) for s in seed_list]
             blk["sham_delta_csi"] = _mean_sd(sh_vals)
+            blk["sham_vs_zero"] = _paired_stats(sh_vals)
+            blk["normal_minus_sham"] = _paired_stats([nv - sv for nv, sv in zip(n_vals, sh_vals)])
+            blk["inverted_minus_sham"] = _paired_stats([iv - sv for iv, sv in zip(i_vals, sh_vals)])
         return blk
 
     id_summary = _agg_bench("in_domain", base_id_eval["csi_mean"])
     ood_summary = _agg_bench("ood", base_ood_eval["csi_mean"])
+    holm_t = _holm_bonferroni([id_summary["interaction"]["p_two_sided"], ood_summary["interaction"]["p_two_sided"]])
+    holm_perm = _holm_bonferroni(
+        [
+            id_summary["interaction"]["p_perm_exact_two_sided"],
+            ood_summary["interaction"]["p_perm_exact_two_sided"],
+        ]
+    )
+    holm_wilc = _holm_bonferroni(
+        [
+            id_summary["interaction"]["p_wilcoxon_two_sided"],
+            ood_summary["interaction"]["p_wilcoxon_two_sided"],
+        ]
+    )
+    for idx, blk in enumerate((id_summary, ood_summary)):
+        blk["interaction"]["p_holm_t"] = holm_t[idx]
+        blk["interaction"]["p_holm_perm"] = holm_perm[idx]
+        blk["interaction"]["p_holm_wilcoxon"] = holm_wilc[idx]
+
+    milestone_c20 = (
+        _extract_milestone_summary(per_seed, seed_list, target_cycle=20, include_sham=include_sham)
+        if cycles > 20
+        else None
+    )
     phase4a_pass = bool(
         alive_count == len(all_orgs)
         and id_summary["interaction"]["mean"] > 0.0
@@ -768,6 +1045,7 @@ def run_conditional_tacit_eval(
             "total_aging_warning_cycles": total_aging,
             "in_domain": id_summary,
             "ood": ood_summary,
+            "milestone_c20": milestone_c20,
             "interaction_positive_both": phase4a_pass,
         },
         "per_seed": per_seed,
@@ -797,6 +1075,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--weight-decay", type=float, default=0.01)
     p.add_argument("--kl-topk", type=int, default=128)
     p.add_argument("--reward-mode", choices=["sparse", "dense", "embedding"], default="embedding")
+    p.add_argument("--no-gradient-checkpointing", action="store_true")
+    p.add_argument("--resume-partial", action="store_true")
     p.add_argument("--load-in-4bit", action="store_true")
     p.add_argument("--cpu", action="store_true")
     p.add_argument("--quick", action="store_true")
@@ -821,6 +1101,8 @@ def main() -> None:
         weight_decay=args.weight_decay,
         kl_topk=args.kl_topk,
         reward_mode=args.reward_mode,
+        gradient_checkpointing=not args.no_gradient_checkpointing,
+        resume_partial=args.resume_partial,
         load_in_4bit=args.load_in_4bit,
         cpu=args.cpu,
         quick=args.quick,

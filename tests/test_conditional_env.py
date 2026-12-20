@@ -12,7 +12,14 @@ from envs.conditional_env import (
     CONDITIONAL_OOD_PAIRS,
     ConditionalTacitEnv,
 )
-from experiments.conditional_tacit_eval import compute_delta_csi
+from experiments.conditional_tacit_eval import (
+    _extract_milestone_summary,
+    _holm_bonferroni,
+    _load_valid_partial_progress,
+    _paired_stats,
+    _save_partial_progress,
+    compute_delta_csi,
+)
 
 
 def test_conditional_env_symmetry_and_domain_randomization() -> None:
@@ -203,3 +210,43 @@ def test_csi_cancels_global_1d_shift() -> None:
     }
     d_cond = compute_delta_csi(cond_shift, base_eval)
     assert d_cond["delta_csi"] == pytest.approx(0.50, abs=1e-6)
+
+
+def test_phase4c_extended_stats_holm_milestone_and_partial_resume(tmp_path) -> None:
+    """Verify exact 2^N sign-flip permutation, Wilcoxon, bootstrap CI, Holm-Bonferroni, c=20 milestone, and partial resume guard."""
+    vals = [0.10, 0.12, 0.08, 0.15, 0.11, 0.09, 0.14, 0.13, 0.07, 0.16]
+    st = _paired_stats(vals)
+    assert st["p_perm_exact_two_sided"] == pytest.approx(2.0 / 1024.0, abs=1e-9)
+    assert st["p_wilcoxon_two_sided"] == pytest.approx(2.0 / 1024.0, abs=1e-9)
+    assert st["p_two_sided"] < 0.001
+    assert st["boot_ci95_lo"] > 0.0 and st["boot_ci95_hi"] > st["boot_ci95_lo"]
+
+    adj = _holm_bonferroni([0.04, 0.01])
+    assert adj[1] == pytest.approx(0.02)
+    assert adj[0] == pytest.approx(0.04)
+
+    per_seed = {
+        "42": {
+            "normal": {"trajectory": [{"cycle": 20, "delta_csi_id": 0.40, "delta_csi_ood": 0.12}]},
+            "inverted": {"trajectory": [{"cycle": 20, "delta_csi_id": -0.10, "delta_csi_ood": -0.05}]},
+            "sham": {"trajectory": [{"cycle": 20, "delta_csi_id": 0.01, "delta_csi_ood": -0.01}]},
+        },
+        "100": {
+            "normal": {"trajectory": [{"cycle": 20, "delta_csi_id": 0.30, "delta_csi_ood": 0.08}]},
+            "inverted": {"trajectory": [{"cycle": 20, "delta_csi_id": -0.20, "delta_csi_ood": -0.02}]},
+            "sham": {"trajectory": [{"cycle": 20, "delta_csi_id": -0.02, "delta_csi_ood": 0.00}]},
+        },
+    }
+    ms20 = _extract_milestone_summary(per_seed, [42, 100], target_cycle=20, include_sham=True)
+    assert ms20 is not None and ms20["cycle"] == 20
+    assert ms20["in_domain"]["interaction"]["mean"] == pytest.approx(0.50)
+    assert ms20["ood"]["interaction"]["mean"] == pytest.approx(0.135)
+    assert ms20["ood"]["normal_minus_sham"]["mean"] == pytest.approx(0.105)
+
+    ppath = tmp_path / "partial_progress.json"
+    sig = {"cycles": 28, "lr_slow": 4.5e-5, "git_commit": "abc1234"}
+    _save_partial_progress(ppath, sig, per_seed)
+    loaded_ok = _load_valid_partial_progress(ppath, sig)
+    assert set(loaded_ok.keys()) == {"42", "100"}
+    loaded_bad = _load_valid_partial_progress(ppath, {**sig, "cycles": 20})
+    assert loaded_bad == {}
