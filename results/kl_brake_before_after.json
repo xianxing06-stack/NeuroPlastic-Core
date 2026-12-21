@@ -1,0 +1,1899 @@
+{
+  "experiment": "kl_brake_before_after",
+  "before": {
+    "commit": "6a6c471",
+    "summary": {
+      "alive": false,
+      "completed_cycles": 84,
+      "max_kl_observed": 2.2692,
+      "second_half_kl_slope_per_cycle": 0.01094,
+      "min_entropy_ratio_observed": 0.6572,
+      "final_val_loss": 4.942,
+      "max_adaptive_kl_weight": 0.5958,
+      "base_logodds": 0.419,
+      "midpoint_logodds": 0.3756,
+      "final_logodds": 1.3408,
+      "aging_warning_cycles": 0
+    },
+    "trajectory": [
+      {
+        "cycle": 0,
+        "env_mode": "A",
+        "kl_base_cur": 0.0,
+        "entropy_ratio": 1.0,
+        "val_loss": 4.141558587551117,
+        "effective_kl_base_weight": 0.15,
+        "logodds_mean": 0.419,
+        "alive": true
+      },
+      {
+        "cycle": 1,
+        "env_mode": "A",
+        "kl_base_cur": 0.0017,
+        "entropy_ratio": 1.0006,
+        "val_loss": 4.1429,
+        "effective_kl_base_weight": 0.05,
+        "logodds_mean": 0.4152,
+        "alive": true
+      },
+      {
+        "cycle": 2,
+        "env_mode": "A",
+        "kl_base_cur": 0.0037,
+        "entropy_ratio": 1.0009,
+        "val_loss": 4.137,
+        "effective_kl_base_weight": 0.0503,
+        "logodds_mean": 0.4198,
+        "alive": true
+      },
+      {
+        "cycle": 3,
+        "env_mode": "A",
+        "kl_base_cur": 0.0122,
+        "entropy_ratio": 0.9954,
+        "val_loss": 4.1354,
+        "effective_kl_base_weight": 0.0507,
+        "logodds_mean": 0.4221,
+        "alive": true
+      },
+      {
+        "cycle": 4,
+        "env_mode": "A",
+        "kl_base_cur": 0.0319,
+        "entropy_ratio": 0.9925,
+        "val_loss": 4.1254,
+        "effective_kl_base_weight": 0.0524,
+        "logodds_mean": 0.4125,
+        "alive": true
+      },
+      {
+        "cycle": 5,
+        "env_mode": "A",
+        "kl_base_cur": 0.0618,
+        "entropy_ratio": 0.9826,
+        "val_loss": 4.1269,
+        "effective_kl_base_weight": 0.0564,
+        "logodds_mean": 0.4154,
+        "alive": true
+      },
+      {
+        "cycle": 6,
+        "env_mode": "A",
+        "kl_base_cur": 0.0927,
+        "entropy_ratio": 0.9759,
+        "val_loss": 4.1223,
+        "effective_kl_base_weight": 0.0624,
+        "logodds_mean": 0.4073,
+        "alive": true
+      },
+      {
+        "cycle": 7,
+        "env_mode": "A",
+        "kl_base_cur": 0.1266,
+        "entropy_ratio": 0.9707,
+        "val_loss": 4.1193,
+        "effective_kl_base_weight": 0.0685,
+        "logodds_mean": 0.4029,
+        "alive": true
+      },
+      {
+        "cycle": 8,
+        "env_mode": "A",
+        "kl_base_cur": 0.1593,
+        "entropy_ratio": 0.9635,
+        "val_loss": 4.1195,
+        "effective_kl_base_weight": 0.0753,
+        "logodds_mean": 0.3954,
+        "alive": true
+      },
+      {
+        "cycle": 9,
+        "env_mode": "A",
+        "kl_base_cur": 0.2002,
+        "entropy_ratio": 0.9541,
+        "val_loss": 4.1155,
+        "effective_kl_base_weight": 0.0819,
+        "logodds_mean": 0.3933,
+        "alive": true
+      },
+      {
+        "cycle": 10,
+        "env_mode": "A",
+        "kl_base_cur": 0.2368,
+        "entropy_ratio": 0.9461,
+        "val_loss": 4.1187,
+        "effective_kl_base_weight": 0.09,
+        "logodds_mean": 0.3832,
+        "alive": true
+      },
+      {
+        "cycle": 11,
+        "env_mode": "A",
+        "kl_base_cur": 0.2586,
+        "entropy_ratio": 0.9392,
+        "val_loss": 4.1139,
+        "effective_kl_base_weight": 0.0974,
+        "logodds_mean": 0.3681,
+        "alive": true
+      },
+      {
+        "cycle": 12,
+        "env_mode": "A",
+        "kl_base_cur": 0.2744,
+        "entropy_ratio": 0.9292,
+        "val_loss": 4.1217,
+        "effective_kl_base_weight": 0.1017,
+        "logodds_mean": 0.3519,
+        "alive": true
+      },
+      {
+        "cycle": 13,
+        "env_mode": "A",
+        "kl_base_cur": 0.3041,
+        "entropy_ratio": 0.9192,
+        "val_loss": 4.1345,
+        "effective_kl_base_weight": 0.1049,
+        "logodds_mean": 0.3341,
+        "alive": true
+      },
+      {
+        "cycle": 14,
+        "env_mode": "A",
+        "kl_base_cur": 0.3742,
+        "entropy_ratio": 0.8979,
+        "val_loss": 4.1663,
+        "effective_kl_base_weight": 0.1108,
+        "logodds_mean": 0.3275,
+        "alive": true
+      },
+      {
+        "cycle": 15,
+        "env_mode": "A",
+        "kl_base_cur": 0.4678,
+        "entropy_ratio": 0.8747,
+        "val_loss": 4.1993,
+        "effective_kl_base_weight": 0.1248,
+        "logodds_mean": 0.3453,
+        "alive": true
+      },
+      {
+        "cycle": 16,
+        "env_mode": "A",
+        "kl_base_cur": 0.5031,
+        "entropy_ratio": 0.8669,
+        "val_loss": 4.2342,
+        "effective_kl_base_weight": 0.1436,
+        "logodds_mean": 0.3596,
+        "alive": true
+      },
+      {
+        "cycle": 17,
+        "env_mode": "A",
+        "kl_base_cur": 0.4847,
+        "entropy_ratio": 0.8647,
+        "val_loss": 4.2337,
+        "effective_kl_base_weight": 0.1507,
+        "logodds_mean": 0.3612,
+        "alive": true
+      },
+      {
+        "cycle": 18,
+        "env_mode": "A",
+        "kl_base_cur": 0.4948,
+        "entropy_ratio": 0.8621,
+        "val_loss": 4.249,
+        "effective_kl_base_weight": 0.1469,
+        "logodds_mean": 0.35,
+        "alive": true
+      },
+      {
+        "cycle": 19,
+        "env_mode": "A",
+        "kl_base_cur": 0.5683,
+        "entropy_ratio": 0.8457,
+        "val_loss": 4.276,
+        "effective_kl_base_weight": 0.149,
+        "logodds_mean": 0.3711,
+        "alive": true
+      },
+      {
+        "cycle": 20,
+        "env_mode": "A",
+        "kl_base_cur": 0.6688,
+        "entropy_ratio": 0.8252,
+        "val_loss": 4.3179,
+        "effective_kl_base_weight": 0.1652,
+        "logodds_mean": 0.3867,
+        "alive": true
+      },
+      {
+        "cycle": 21,
+        "env_mode": "A",
+        "kl_base_cur": 0.7631,
+        "entropy_ratio": 0.8076,
+        "val_loss": 4.3358,
+        "effective_kl_base_weight": 0.1875,
+        "logodds_mean": 0.3945,
+        "alive": true
+      },
+      {
+        "cycle": 22,
+        "env_mode": "A",
+        "kl_base_cur": 0.8949,
+        "entropy_ratio": 0.7873,
+        "val_loss": 4.38,
+        "effective_kl_base_weight": 0.2085,
+        "logodds_mean": 0.4083,
+        "alive": true
+      },
+      {
+        "cycle": 23,
+        "env_mode": "A",
+        "kl_base_cur": 0.8744,
+        "entropy_ratio": 0.7872,
+        "val_loss": 4.3715,
+        "effective_kl_base_weight": 0.2377,
+        "logodds_mean": 0.4095,
+        "alive": true
+      },
+      {
+        "cycle": 24,
+        "env_mode": "A",
+        "kl_base_cur": 0.7577,
+        "entropy_ratio": 0.8072,
+        "val_loss": 4.3351,
+        "effective_kl_base_weight": 0.2332,
+        "logodds_mean": 0.3699,
+        "alive": true
+      },
+      {
+        "cycle": 25,
+        "env_mode": "A",
+        "kl_base_cur": 0.8326,
+        "entropy_ratio": 0.8021,
+        "val_loss": 4.3488,
+        "effective_kl_base_weight": 0.2073,
+        "logodds_mean": 0.3968,
+        "alive": true
+      },
+      {
+        "cycle": 26,
+        "env_mode": "A",
+        "kl_base_cur": 0.8629,
+        "entropy_ratio": 0.8152,
+        "val_loss": 4.3634,
+        "effective_kl_base_weight": 0.2239,
+        "logodds_mean": 0.4438,
+        "alive": true
+      },
+      {
+        "cycle": 27,
+        "env_mode": "A",
+        "kl_base_cur": 0.6794,
+        "entropy_ratio": 0.8462,
+        "val_loss": 4.298,
+        "effective_kl_base_weight": 0.2307,
+        "logodds_mean": 0.3887,
+        "alive": true
+      },
+      {
+        "cycle": 28,
+        "env_mode": "A",
+        "kl_base_cur": 0.6856,
+        "entropy_ratio": 0.8396,
+        "val_loss": 4.3135,
+        "effective_kl_base_weight": 0.1899,
+        "logodds_mean": 0.3894,
+        "alive": true
+      },
+      {
+        "cycle": 29,
+        "env_mode": "A",
+        "kl_base_cur": 0.9017,
+        "entropy_ratio": 0.8034,
+        "val_loss": 4.4315,
+        "effective_kl_base_weight": 0.1912,
+        "logodds_mean": 0.4422,
+        "alive": true
+      },
+      {
+        "cycle": 30,
+        "env_mode": "A",
+        "kl_base_cur": 1.0656,
+        "entropy_ratio": 0.784,
+        "val_loss": 4.518,
+        "effective_kl_base_weight": 0.2393,
+        "logodds_mean": 0.3761,
+        "alive": true
+      },
+      {
+        "cycle": 31,
+        "env_mode": "A",
+        "kl_base_cur": 0.985,
+        "entropy_ratio": 0.7925,
+        "val_loss": 4.529,
+        "effective_kl_base_weight": 0.2757,
+        "logodds_mean": 0.2899,
+        "alive": true
+      },
+      {
+        "cycle": 32,
+        "env_mode": "A",
+        "kl_base_cur": 1.0533,
+        "entropy_ratio": 0.7797,
+        "val_loss": 4.5795,
+        "effective_kl_base_weight": 0.2578,
+        "logodds_mean": 0.2555,
+        "alive": true
+      },
+      {
+        "cycle": 33,
+        "env_mode": "A",
+        "kl_base_cur": 1.0971,
+        "entropy_ratio": 0.7722,
+        "val_loss": 4.6275,
+        "effective_kl_base_weight": 0.2729,
+        "logodds_mean": 0.2626,
+        "alive": true
+      },
+      {
+        "cycle": 34,
+        "env_mode": "A",
+        "kl_base_cur": 0.9022,
+        "entropy_ratio": 0.8008,
+        "val_loss": 4.5707,
+        "effective_kl_base_weight": 0.2827,
+        "logodds_mean": 0.2311,
+        "alive": true
+      },
+      {
+        "cycle": 35,
+        "env_mode": "A",
+        "kl_base_cur": 1.15,
+        "entropy_ratio": 0.773,
+        "val_loss": 4.6556,
+        "effective_kl_base_weight": 0.2394,
+        "logodds_mean": 0.3098,
+        "alive": true
+      },
+      {
+        "cycle": 36,
+        "env_mode": "A",
+        "kl_base_cur": 1.1809,
+        "entropy_ratio": 0.7764,
+        "val_loss": 4.6589,
+        "effective_kl_base_weight": 0.2944,
+        "logodds_mean": 0.3166,
+        "alive": true
+      },
+      {
+        "cycle": 37,
+        "env_mode": "A",
+        "kl_base_cur": 1.1718,
+        "entropy_ratio": 0.7837,
+        "val_loss": 4.6552,
+        "effective_kl_base_weight": 0.3013,
+        "logodds_mean": 0.3333,
+        "alive": true
+      },
+      {
+        "cycle": 38,
+        "env_mode": "A",
+        "kl_base_cur": 1.0882,
+        "entropy_ratio": 0.7974,
+        "val_loss": 4.6158,
+        "effective_kl_base_weight": 0.2993,
+        "logodds_mean": 0.3467,
+        "alive": true
+      },
+      {
+        "cycle": 39,
+        "env_mode": "A",
+        "kl_base_cur": 0.9512,
+        "entropy_ratio": 0.8238,
+        "val_loss": 4.5582,
+        "effective_kl_base_weight": 0.2807,
+        "logodds_mean": 0.3243,
+        "alive": true
+      },
+      {
+        "cycle": 40,
+        "env_mode": "A",
+        "kl_base_cur": 0.7991,
+        "entropy_ratio": 0.8533,
+        "val_loss": 4.5045,
+        "effective_kl_base_weight": 0.2503,
+        "logodds_mean": 0.2781,
+        "alive": true
+      },
+      {
+        "cycle": 41,
+        "env_mode": "A",
+        "kl_base_cur": 0.8604,
+        "entropy_ratio": 0.8466,
+        "val_loss": 4.5276,
+        "effective_kl_base_weight": 0.2165,
+        "logodds_mean": 0.2904,
+        "alive": true
+      },
+      {
+        "cycle": 42,
+        "env_mode": "A",
+        "kl_base_cur": 0.9715,
+        "entropy_ratio": 0.8311,
+        "val_loss": 4.599,
+        "effective_kl_base_weight": 0.2301,
+        "logodds_mean": 0.3323,
+        "alive": true
+      },
+      {
+        "cycle": 43,
+        "env_mode": "A",
+        "kl_base_cur": 0.9644,
+        "entropy_ratio": 0.83,
+        "val_loss": 4.5967,
+        "effective_kl_base_weight": 0.2548,
+        "logodds_mean": 0.3423,
+        "alive": true
+      },
+      {
+        "cycle": 44,
+        "env_mode": "A",
+        "kl_base_cur": 1.0095,
+        "entropy_ratio": 0.8205,
+        "val_loss": 4.6079,
+        "effective_kl_base_weight": 0.2532,
+        "logodds_mean": 0.3344,
+        "alive": true
+      },
+      {
+        "cycle": 45,
+        "env_mode": "A",
+        "kl_base_cur": 1.1583,
+        "entropy_ratio": 0.804,
+        "val_loss": 4.6494,
+        "effective_kl_base_weight": 0.2632,
+        "logodds_mean": 0.3994,
+        "alive": true
+      },
+      {
+        "cycle": 46,
+        "env_mode": "A",
+        "kl_base_cur": 1.1475,
+        "entropy_ratio": 0.7968,
+        "val_loss": 4.626,
+        "effective_kl_base_weight": 0.2963,
+        "logodds_mean": 0.4301,
+        "alive": true
+      },
+      {
+        "cycle": 47,
+        "env_mode": "A",
+        "kl_base_cur": 1.1449,
+        "entropy_ratio": 0.7931,
+        "val_loss": 4.6305,
+        "effective_kl_base_weight": 0.2939,
+        "logodds_mean": 0.4498,
+        "alive": true
+      },
+      {
+        "cycle": 48,
+        "env_mode": "A",
+        "kl_base_cur": 1.1904,
+        "entropy_ratio": 0.78,
+        "val_loss": 4.6383,
+        "effective_kl_base_weight": 0.2933,
+        "logodds_mean": 0.4396,
+        "alive": true
+      },
+      {
+        "cycle": 49,
+        "env_mode": "A",
+        "kl_base_cur": 1.1881,
+        "entropy_ratio": 0.7706,
+        "val_loss": 4.6016,
+        "effective_kl_base_weight": 0.3034,
+        "logodds_mean": 0.3943,
+        "alive": true
+      },
+      {
+        "cycle": 50,
+        "env_mode": "A",
+        "kl_base_cur": 1.2507,
+        "entropy_ratio": 0.7559,
+        "val_loss": 4.5932,
+        "effective_kl_base_weight": 0.3029,
+        "logodds_mean": 0.3756,
+        "alive": true
+      },
+      {
+        "cycle": 51,
+        "env_mode": "B",
+        "kl_base_cur": 1.0454,
+        "entropy_ratio": 0.7849,
+        "val_loss": 4.4967,
+        "effective_kl_base_weight": 0.3168,
+        "logodds_mean": 0.2409,
+        "alive": true
+      },
+      {
+        "cycle": 52,
+        "env_mode": "B",
+        "kl_base_cur": 1.1805,
+        "entropy_ratio": 0.761,
+        "val_loss": 4.5418,
+        "effective_kl_base_weight": 0.2712,
+        "logodds_mean": 0.3121,
+        "alive": true
+      },
+      {
+        "cycle": 53,
+        "env_mode": "B",
+        "kl_base_cur": 1.555,
+        "entropy_ratio": 0.7186,
+        "val_loss": 4.7142,
+        "effective_kl_base_weight": 0.3012,
+        "logodds_mean": 0.5155,
+        "alive": true
+      },
+      {
+        "cycle": 54,
+        "env_mode": "B",
+        "kl_base_cur": 1.267,
+        "entropy_ratio": 0.7668,
+        "val_loss": 4.5632,
+        "effective_kl_base_weight": 0.3828,
+        "logodds_mean": 0.4161,
+        "alive": true
+      },
+      {
+        "cycle": 55,
+        "env_mode": "B",
+        "kl_base_cur": 1.4393,
+        "entropy_ratio": 0.7478,
+        "val_loss": 4.6301,
+        "effective_kl_base_weight": 0.3204,
+        "logodds_mean": 0.5077,
+        "alive": true
+      },
+      {
+        "cycle": 56,
+        "env_mode": "B",
+        "kl_base_cur": 1.4836,
+        "entropy_ratio": 0.7428,
+        "val_loss": 4.6517,
+        "effective_kl_base_weight": 0.3542,
+        "logodds_mean": 0.5648,
+        "alive": true
+      },
+      {
+        "cycle": 57,
+        "env_mode": "B",
+        "kl_base_cur": 1.3687,
+        "entropy_ratio": 0.762,
+        "val_loss": 4.5979,
+        "effective_kl_base_weight": 0.363,
+        "logodds_mean": 0.5515,
+        "alive": true
+      },
+      {
+        "cycle": 58,
+        "env_mode": "B",
+        "kl_base_cur": 1.3234,
+        "entropy_ratio": 0.7702,
+        "val_loss": 4.583,
+        "effective_kl_base_weight": 0.343,
+        "logodds_mean": 0.5858,
+        "alive": true
+      },
+      {
+        "cycle": 59,
+        "env_mode": "B",
+        "kl_base_cur": 1.2993,
+        "entropy_ratio": 0.7718,
+        "val_loss": 4.5906,
+        "effective_kl_base_weight": 0.333,
+        "logodds_mean": 0.5973,
+        "alive": true
+      },
+      {
+        "cycle": 60,
+        "env_mode": "B",
+        "kl_base_cur": 1.4534,
+        "entropy_ratio": 0.7436,
+        "val_loss": 4.6484,
+        "effective_kl_base_weight": 0.3276,
+        "logodds_mean": 0.6763,
+        "alive": true
+      },
+      {
+        "cycle": 61,
+        "env_mode": "B",
+        "kl_base_cur": 1.2885,
+        "entropy_ratio": 0.7682,
+        "val_loss": 4.5934,
+        "effective_kl_base_weight": 0.3566,
+        "logodds_mean": 0.6393,
+        "alive": true
+      },
+      {
+        "cycle": 62,
+        "env_mode": "B",
+        "kl_base_cur": 1.5051,
+        "entropy_ratio": 0.7274,
+        "val_loss": 4.6776,
+        "effective_kl_base_weight": 0.3252,
+        "logodds_mean": 0.6917,
+        "alive": true
+      },
+      {
+        "cycle": 63,
+        "env_mode": "B",
+        "kl_base_cur": 1.2227,
+        "entropy_ratio": 0.7752,
+        "val_loss": 4.565,
+        "effective_kl_base_weight": 0.3683,
+        "logodds_mean": 0.6134,
+        "alive": true
+      },
+      {
+        "cycle": 64,
+        "env_mode": "B",
+        "kl_base_cur": 1.5392,
+        "entropy_ratio": 0.7189,
+        "val_loss": 4.683,
+        "effective_kl_base_weight": 0.3106,
+        "logodds_mean": 0.7268,
+        "alive": true
+      },
+      {
+        "cycle": 65,
+        "env_mode": "B",
+        "kl_base_cur": 1.3415,
+        "entropy_ratio": 0.7465,
+        "val_loss": 4.6001,
+        "effective_kl_base_weight": 0.3779,
+        "logodds_mean": 0.7053,
+        "alive": true
+      },
+      {
+        "cycle": 66,
+        "env_mode": "B",
+        "kl_base_cur": 1.3406,
+        "entropy_ratio": 0.7452,
+        "val_loss": 4.5957,
+        "effective_kl_base_weight": 0.337,
+        "logodds_mean": 0.7295,
+        "alive": true
+      },
+      {
+        "cycle": 67,
+        "env_mode": "B",
+        "kl_base_cur": 1.387,
+        "entropy_ratio": 0.7348,
+        "val_loss": 4.61,
+        "effective_kl_base_weight": 0.3368,
+        "logodds_mean": 0.7438,
+        "alive": true
+      },
+      {
+        "cycle": 68,
+        "env_mode": "B",
+        "kl_base_cur": 1.5343,
+        "entropy_ratio": 0.7048,
+        "val_loss": 4.6809,
+        "effective_kl_base_weight": 0.3471,
+        "logodds_mean": 0.7488,
+        "alive": true
+      },
+      {
+        "cycle": 69,
+        "env_mode": "B",
+        "kl_base_cur": 1.4097,
+        "entropy_ratio": 0.728,
+        "val_loss": 4.6219,
+        "effective_kl_base_weight": 0.3765,
+        "logodds_mean": 0.6588,
+        "alive": true
+      },
+      {
+        "cycle": 70,
+        "env_mode": "B",
+        "kl_base_cur": 1.2666,
+        "entropy_ratio": 0.7614,
+        "val_loss": 4.5707,
+        "effective_kl_base_weight": 0.3505,
+        "logodds_mean": 0.6121,
+        "alive": true
+      },
+      {
+        "cycle": 71,
+        "env_mode": "B",
+        "kl_base_cur": 1.247,
+        "entropy_ratio": 0.7763,
+        "val_loss": 4.5872,
+        "effective_kl_base_weight": 0.3204,
+        "logodds_mean": 0.6403,
+        "alive": true
+      },
+      {
+        "cycle": 72,
+        "env_mode": "B",
+        "kl_base_cur": 1.0386,
+        "entropy_ratio": 0.8322,
+        "val_loss": 4.5137,
+        "effective_kl_base_weight": 0.316,
+        "logodds_mean": 0.5809,
+        "alive": true
+      },
+      {
+        "cycle": 73,
+        "env_mode": "B",
+        "kl_base_cur": 1.0618,
+        "entropy_ratio": 0.8392,
+        "val_loss": 4.5419,
+        "effective_kl_base_weight": 0.2697,
+        "logodds_mean": 0.6442,
+        "alive": true
+      },
+      {
+        "cycle": 74,
+        "env_mode": "B",
+        "kl_base_cur": 1.0872,
+        "entropy_ratio": 0.8463,
+        "val_loss": 4.5619,
+        "effective_kl_base_weight": 0.2748,
+        "logodds_mean": 0.6565,
+        "alive": true
+      },
+      {
+        "cycle": 75,
+        "env_mode": "B",
+        "kl_base_cur": 1.0898,
+        "entropy_ratio": 0.8537,
+        "val_loss": 4.5749,
+        "effective_kl_base_weight": 0.2805,
+        "logodds_mean": 0.7117,
+        "alive": true
+      },
+      {
+        "cycle": 76,
+        "env_mode": "B",
+        "kl_base_cur": 1.0119,
+        "entropy_ratio": 0.8698,
+        "val_loss": 4.5248,
+        "effective_kl_base_weight": 0.2811,
+        "logodds_mean": 0.7215,
+        "alive": true
+      },
+      {
+        "cycle": 77,
+        "env_mode": "B",
+        "kl_base_cur": 1.3768,
+        "entropy_ratio": 0.8086,
+        "val_loss": 4.6599,
+        "effective_kl_base_weight": 0.2638,
+        "logodds_mean": 0.9163,
+        "alive": true
+      },
+      {
+        "cycle": 78,
+        "env_mode": "B",
+        "kl_base_cur": 1.1952,
+        "entropy_ratio": 0.8223,
+        "val_loss": 4.5969,
+        "effective_kl_base_weight": 0.3448,
+        "logodds_mean": 0.8038,
+        "alive": true
+      },
+      {
+        "cycle": 79,
+        "env_mode": "B",
+        "kl_base_cur": 1.3144,
+        "entropy_ratio": 0.7961,
+        "val_loss": 4.638,
+        "effective_kl_base_weight": 0.3045,
+        "logodds_mean": 0.8138,
+        "alive": true
+      },
+      {
+        "cycle": 80,
+        "env_mode": "B",
+        "kl_base_cur": 1.9485,
+        "entropy_ratio": 0.7043,
+        "val_loss": 4.8931,
+        "effective_kl_base_weight": 0.331,
+        "logodds_mean": 1.1073,
+        "alive": true
+      },
+      {
+        "cycle": 81,
+        "env_mode": "B",
+        "kl_base_cur": 1.8236,
+        "entropy_ratio": 0.7239,
+        "val_loss": 4.8573,
+        "effective_kl_base_weight": 0.5685,
+        "logodds_mean": 1.0789,
+        "alive": true
+      },
+      {
+        "cycle": 82,
+        "env_mode": "B",
+        "kl_base_cur": 1.8242,
+        "entropy_ratio": 0.7192,
+        "val_loss": 4.8349,
+        "effective_kl_base_weight": 0.4983,
+        "logodds_mean": 1.099,
+        "alive": true
+      },
+      {
+        "cycle": 83,
+        "env_mode": "B",
+        "kl_base_cur": 1.9933,
+        "entropy_ratio": 0.6923,
+        "val_loss": 4.8757,
+        "effective_kl_base_weight": 0.4986,
+        "logodds_mean": 1.1869,
+        "alive": true
+      },
+      {
+        "cycle": 84,
+        "env_mode": "B",
+        "kl_base_cur": 2.2692,
+        "entropy_ratio": 0.6572,
+        "val_loss": 4.942,
+        "effective_kl_base_weight": 0.5958,
+        "logodds_mean": 1.3408,
+        "alive": false
+      }
+    ]
+  },
+  "after": {
+    "commit": "f42db90",
+    "summary": {
+      "alive": true,
+      "completed_cycles": 100,
+      "max_kl_observed": 1.5193,
+      "second_half_kl_slope_per_cycle": -0.00479,
+      "min_entropy_ratio_observed": 0.5639,
+      "final_val_loss": 4.4709,
+      "max_adaptive_kl_weight": 0.717,
+      "base_logodds": 0.419,
+      "midpoint_logodds": -0.6176,
+      "final_logodds": 0.8123,
+      "aging_warning_cycles": 0
+    },
+    "trajectory": [
+      {
+        "cycle": 0,
+        "env_mode": "A",
+        "kl_base_cur": 0.0,
+        "entropy_ratio": 1.0,
+        "val_loss": 4.141558587551117,
+        "effective_kl_base_weight": 0.15,
+        "logodds_mean": 0.419,
+        "alive": true
+      },
+      {
+        "cycle": 1,
+        "env_mode": "A",
+        "kl_base_cur": 0.0017,
+        "entropy_ratio": 1.0009,
+        "val_loss": 4.139,
+        "effective_kl_base_weight": 0.05,
+        "logodds_mean": 0.4151,
+        "alive": true
+      },
+      {
+        "cycle": 2,
+        "env_mode": "A",
+        "kl_base_cur": 0.004,
+        "entropy_ratio": 0.9985,
+        "val_loss": 4.1354,
+        "effective_kl_base_weight": 0.0503,
+        "logodds_mean": 0.4172,
+        "alive": true
+      },
+      {
+        "cycle": 3,
+        "env_mode": "A",
+        "kl_base_cur": 0.0137,
+        "entropy_ratio": 0.9928,
+        "val_loss": 4.1274,
+        "effective_kl_base_weight": 0.0508,
+        "logodds_mean": 0.4092,
+        "alive": true
+      },
+      {
+        "cycle": 4,
+        "env_mode": "A",
+        "kl_base_cur": 0.0267,
+        "entropy_ratio": 0.9894,
+        "val_loss": 4.1315,
+        "effective_kl_base_weight": 0.0527,
+        "logodds_mean": 0.3941,
+        "alive": true
+      },
+      {
+        "cycle": 5,
+        "env_mode": "A",
+        "kl_base_cur": 0.0377,
+        "entropy_ratio": 0.9826,
+        "val_loss": 4.1312,
+        "effective_kl_base_weight": 0.0553,
+        "logodds_mean": 0.3876,
+        "alive": true
+      },
+      {
+        "cycle": 6,
+        "env_mode": "A",
+        "kl_base_cur": 0.0447,
+        "entropy_ratio": 0.9787,
+        "val_loss": 4.1327,
+        "effective_kl_base_weight": 0.0575,
+        "logodds_mean": 0.3671,
+        "alive": true
+      },
+      {
+        "cycle": 7,
+        "env_mode": "A",
+        "kl_base_cur": 0.0471,
+        "entropy_ratio": 0.9744,
+        "val_loss": 4.1347,
+        "effective_kl_base_weight": 0.0589,
+        "logodds_mean": 0.3473,
+        "alive": true
+      },
+      {
+        "cycle": 8,
+        "env_mode": "A",
+        "kl_base_cur": 0.0474,
+        "entropy_ratio": 0.9706,
+        "val_loss": 4.1359,
+        "effective_kl_base_weight": 0.0594,
+        "logodds_mean": 0.3243,
+        "alive": true
+      },
+      {
+        "cycle": 9,
+        "env_mode": "A",
+        "kl_base_cur": 0.0496,
+        "entropy_ratio": 0.9655,
+        "val_loss": 4.133,
+        "effective_kl_base_weight": 0.0595,
+        "logodds_mean": 0.2901,
+        "alive": true
+      },
+      {
+        "cycle": 10,
+        "env_mode": "A",
+        "kl_base_cur": 0.0485,
+        "entropy_ratio": 0.9625,
+        "val_loss": 4.1436,
+        "effective_kl_base_weight": 0.0599,
+        "logodds_mean": 0.2447,
+        "alive": true
+      },
+      {
+        "cycle": 11,
+        "env_mode": "A",
+        "kl_base_cur": 0.0517,
+        "entropy_ratio": 0.9584,
+        "val_loss": 4.1493,
+        "effective_kl_base_weight": 0.0597,
+        "logodds_mean": 0.2085,
+        "alive": true
+      },
+      {
+        "cycle": 12,
+        "env_mode": "A",
+        "kl_base_cur": 0.0573,
+        "entropy_ratio": 0.952,
+        "val_loss": 4.1653,
+        "effective_kl_base_weight": 0.0603,
+        "logodds_mean": 0.1483,
+        "alive": true
+      },
+      {
+        "cycle": 13,
+        "env_mode": "A",
+        "kl_base_cur": 0.0671,
+        "entropy_ratio": 0.9444,
+        "val_loss": 4.1785,
+        "effective_kl_base_weight": 0.0615,
+        "logodds_mean": 0.1079,
+        "alive": true
+      },
+      {
+        "cycle": 14,
+        "env_mode": "A",
+        "kl_base_cur": 0.0776,
+        "entropy_ratio": 0.9397,
+        "val_loss": 4.1876,
+        "effective_kl_base_weight": 0.0634,
+        "logodds_mean": 0.0513,
+        "alive": true
+      },
+      {
+        "cycle": 15,
+        "env_mode": "A",
+        "kl_base_cur": 0.0904,
+        "entropy_ratio": 0.9348,
+        "val_loss": 4.2052,
+        "effective_kl_base_weight": 0.0655,
+        "logodds_mean": 0.0008,
+        "alive": true
+      },
+      {
+        "cycle": 16,
+        "env_mode": "A",
+        "kl_base_cur": 0.1125,
+        "entropy_ratio": 0.9256,
+        "val_loss": 4.2157,
+        "effective_kl_base_weight": 0.0681,
+        "logodds_mean": -0.0678,
+        "alive": true
+      },
+      {
+        "cycle": 17,
+        "env_mode": "A",
+        "kl_base_cur": 0.1483,
+        "entropy_ratio": 0.9111,
+        "val_loss": 4.2368,
+        "effective_kl_base_weight": 0.0725,
+        "logodds_mean": -0.1352,
+        "alive": true
+      },
+      {
+        "cycle": 18,
+        "env_mode": "A",
+        "kl_base_cur": 0.1956,
+        "entropy_ratio": 0.8968,
+        "val_loss": 4.2803,
+        "effective_kl_base_weight": 0.0797,
+        "logodds_mean": -0.2229,
+        "alive": true
+      },
+      {
+        "cycle": 19,
+        "env_mode": "A",
+        "kl_base_cur": 0.2476,
+        "entropy_ratio": 0.8906,
+        "val_loss": 4.3278,
+        "effective_kl_base_weight": 0.0891,
+        "logodds_mean": -0.316,
+        "alive": true
+      },
+      {
+        "cycle": 20,
+        "env_mode": "A",
+        "kl_base_cur": 0.3105,
+        "entropy_ratio": 0.8771,
+        "val_loss": 4.3785,
+        "effective_kl_base_weight": 0.0995,
+        "logodds_mean": -0.4094,
+        "alive": true
+      },
+      {
+        "cycle": 21,
+        "env_mode": "A",
+        "kl_base_cur": 0.3604,
+        "entropy_ratio": 0.8733,
+        "val_loss": 4.4156,
+        "effective_kl_base_weight": 0.1121,
+        "logodds_mean": -0.4501,
+        "alive": true
+      },
+      {
+        "cycle": 22,
+        "env_mode": "A",
+        "kl_base_cur": 0.37,
+        "entropy_ratio": 0.8757,
+        "val_loss": 4.4182,
+        "effective_kl_base_weight": 0.1221,
+        "logodds_mean": -0.4738,
+        "alive": true
+      },
+      {
+        "cycle": 23,
+        "env_mode": "A",
+        "kl_base_cur": 0.3768,
+        "entropy_ratio": 0.8745,
+        "val_loss": 4.4058,
+        "effective_kl_base_weight": 0.124,
+        "logodds_mean": -0.4667,
+        "alive": true
+      },
+      {
+        "cycle": 24,
+        "env_mode": "A",
+        "kl_base_cur": 0.4406,
+        "entropy_ratio": 0.8666,
+        "val_loss": 4.4261,
+        "effective_kl_base_weight": 0.1254,
+        "logodds_mean": -0.5045,
+        "alive": true
+      },
+      {
+        "cycle": 25,
+        "env_mode": "A",
+        "kl_base_cur": 0.5492,
+        "entropy_ratio": 0.8432,
+        "val_loss": 4.4475,
+        "effective_kl_base_weight": 0.1381,
+        "logodds_mean": -0.4944,
+        "alive": true
+      },
+      {
+        "cycle": 26,
+        "env_mode": "A",
+        "kl_base_cur": 0.6502,
+        "entropy_ratio": 0.8188,
+        "val_loss": 4.483,
+        "effective_kl_base_weight": 0.1787,
+        "logodds_mean": -0.5253,
+        "alive": true
+      },
+      {
+        "cycle": 27,
+        "env_mode": "A",
+        "kl_base_cur": 0.644,
+        "entropy_ratio": 0.8132,
+        "val_loss": 4.4768,
+        "effective_kl_base_weight": 0.2376,
+        "logodds_mean": -0.5761,
+        "alive": true
+      },
+      {
+        "cycle": 28,
+        "env_mode": "A",
+        "kl_base_cur": 0.5322,
+        "entropy_ratio": 0.8335,
+        "val_loss": 4.4249,
+        "effective_kl_base_weight": 0.234,
+        "logodds_mean": -0.5744,
+        "alive": true
+      },
+      {
+        "cycle": 29,
+        "env_mode": "A",
+        "kl_base_cur": 0.4726,
+        "entropy_ratio": 0.8494,
+        "val_loss": 4.3938,
+        "effective_kl_base_weight": 0.1688,
+        "logodds_mean": -0.5576,
+        "alive": true
+      },
+      {
+        "cycle": 30,
+        "env_mode": "A",
+        "kl_base_cur": 0.4589,
+        "entropy_ratio": 0.8533,
+        "val_loss": 4.3891,
+        "effective_kl_base_weight": 0.1445,
+        "logodds_mean": -0.5815,
+        "alive": true
+      },
+      {
+        "cycle": 31,
+        "env_mode": "A",
+        "kl_base_cur": 0.4511,
+        "entropy_ratio": 0.8593,
+        "val_loss": 4.3941,
+        "effective_kl_base_weight": 0.1418,
+        "logodds_mean": -0.6119,
+        "alive": true
+      },
+      {
+        "cycle": 32,
+        "env_mode": "A",
+        "kl_base_cur": 0.4596,
+        "entropy_ratio": 0.8659,
+        "val_loss": 4.4058,
+        "effective_kl_base_weight": 0.1402,
+        "logodds_mean": -0.6436,
+        "alive": true
+      },
+      {
+        "cycle": 33,
+        "env_mode": "A",
+        "kl_base_cur": 0.4863,
+        "entropy_ratio": 0.8696,
+        "val_loss": 4.4357,
+        "effective_kl_base_weight": 0.1419,
+        "logodds_mean": -0.6915,
+        "alive": true
+      },
+      {
+        "cycle": 34,
+        "env_mode": "A",
+        "kl_base_cur": 0.5588,
+        "entropy_ratio": 0.8493,
+        "val_loss": 4.4783,
+        "effective_kl_base_weight": 0.1473,
+        "logodds_mean": -0.7224,
+        "alive": true
+      },
+      {
+        "cycle": 35,
+        "env_mode": "A",
+        "kl_base_cur": 0.6638,
+        "entropy_ratio": 0.8289,
+        "val_loss": 4.5148,
+        "effective_kl_base_weight": 0.1843,
+        "logodds_mean": -0.7436,
+        "alive": true
+      },
+      {
+        "cycle": 36,
+        "env_mode": "A",
+        "kl_base_cur": 0.7173,
+        "entropy_ratio": 0.8156,
+        "val_loss": 4.5402,
+        "effective_kl_base_weight": 0.2455,
+        "logodds_mean": -0.7004,
+        "alive": true
+      },
+      {
+        "cycle": 37,
+        "env_mode": "A",
+        "kl_base_cur": 0.713,
+        "entropy_ratio": 0.8144,
+        "val_loss": 4.5336,
+        "effective_kl_base_weight": 0.2767,
+        "logodds_mean": -0.6626,
+        "alive": true
+      },
+      {
+        "cycle": 38,
+        "env_mode": "A",
+        "kl_base_cur": 0.7457,
+        "entropy_ratio": 0.8099,
+        "val_loss": 4.5466,
+        "effective_kl_base_weight": 0.2742,
+        "logodds_mean": -0.6217,
+        "alive": true
+      },
+      {
+        "cycle": 39,
+        "env_mode": "A",
+        "kl_base_cur": 0.7363,
+        "entropy_ratio": 0.8082,
+        "val_loss": 4.5354,
+        "effective_kl_base_weight": 0.2933,
+        "logodds_mean": -0.558,
+        "alive": true
+      },
+      {
+        "cycle": 40,
+        "env_mode": "A",
+        "kl_base_cur": 0.7304,
+        "entropy_ratio": 0.8039,
+        "val_loss": 4.5146,
+        "effective_kl_base_weight": 0.2878,
+        "logodds_mean": -0.5314,
+        "alive": true
+      },
+      {
+        "cycle": 41,
+        "env_mode": "A",
+        "kl_base_cur": 0.8501,
+        "entropy_ratio": 0.7792,
+        "val_loss": 4.5405,
+        "effective_kl_base_weight": 0.2844,
+        "logodds_mean": -0.5402,
+        "alive": true
+      },
+      {
+        "cycle": 42,
+        "env_mode": "A",
+        "kl_base_cur": 0.8826,
+        "entropy_ratio": 0.7738,
+        "val_loss": 4.5461,
+        "effective_kl_base_weight": 0.3542,
+        "logodds_mean": -0.5202,
+        "alive": true
+      },
+      {
+        "cycle": 43,
+        "env_mode": "A",
+        "kl_base_cur": 1.0025,
+        "entropy_ratio": 0.7477,
+        "val_loss": 4.5562,
+        "effective_kl_base_weight": 0.3732,
+        "logodds_mean": -0.4769,
+        "alive": true
+      },
+      {
+        "cycle": 44,
+        "env_mode": "A",
+        "kl_base_cur": 1.0975,
+        "entropy_ratio": 0.7338,
+        "val_loss": 4.5622,
+        "effective_kl_base_weight": 0.4431,
+        "logodds_mean": -0.4697,
+        "alive": true
+      },
+      {
+        "cycle": 45,
+        "env_mode": "A",
+        "kl_base_cur": 1.0089,
+        "entropy_ratio": 0.7512,
+        "val_loss": 4.526,
+        "effective_kl_base_weight": 0.4986,
+        "logodds_mean": -0.487,
+        "alive": true
+      },
+      {
+        "cycle": 46,
+        "env_mode": "A",
+        "kl_base_cur": 0.9989,
+        "entropy_ratio": 0.7602,
+        "val_loss": 4.5303,
+        "effective_kl_base_weight": 0.4469,
+        "logodds_mean": -0.5453,
+        "alive": true
+      },
+      {
+        "cycle": 47,
+        "env_mode": "A",
+        "kl_base_cur": 0.8892,
+        "entropy_ratio": 0.7856,
+        "val_loss": 4.474,
+        "effective_kl_base_weight": 0.4411,
+        "logodds_mean": -0.5475,
+        "alive": true
+      },
+      {
+        "cycle": 48,
+        "env_mode": "A",
+        "kl_base_cur": 0.8597,
+        "entropy_ratio": 0.788,
+        "val_loss": 4.463,
+        "effective_kl_base_weight": 0.377,
+        "logodds_mean": -0.5586,
+        "alive": true
+      },
+      {
+        "cycle": 49,
+        "env_mode": "A",
+        "kl_base_cur": 0.8972,
+        "entropy_ratio": 0.7611,
+        "val_loss": 4.4693,
+        "effective_kl_base_weight": 0.3598,
+        "logodds_mean": -0.5765,
+        "alive": true
+      },
+      {
+        "cycle": 50,
+        "env_mode": "A",
+        "kl_base_cur": 0.9901,
+        "entropy_ratio": 0.7207,
+        "val_loss": 4.4864,
+        "effective_kl_base_weight": 0.3817,
+        "logodds_mean": -0.6176,
+        "alive": true
+      },
+      {
+        "cycle": 51,
+        "env_mode": "B",
+        "kl_base_cur": 0.9887,
+        "entropy_ratio": 0.7169,
+        "val_loss": 4.4841,
+        "effective_kl_base_weight": 0.4359,
+        "logodds_mean": -0.5973,
+        "alive": true
+      },
+      {
+        "cycle": 52,
+        "env_mode": "B",
+        "kl_base_cur": 0.8952,
+        "entropy_ratio": 0.7353,
+        "val_loss": 4.4494,
+        "effective_kl_base_weight": 0.4351,
+        "logodds_mean": -0.4945,
+        "alive": true
+      },
+      {
+        "cycle": 53,
+        "env_mode": "B",
+        "kl_base_cur": 0.8703,
+        "entropy_ratio": 0.7441,
+        "val_loss": 4.4465,
+        "effective_kl_base_weight": 0.3806,
+        "logodds_mean": -0.3901,
+        "alive": true
+      },
+      {
+        "cycle": 54,
+        "env_mode": "B",
+        "kl_base_cur": 0.9437,
+        "entropy_ratio": 0.7435,
+        "val_loss": 4.4653,
+        "effective_kl_base_weight": 0.366,
+        "logodds_mean": -0.3217,
+        "alive": true
+      },
+      {
+        "cycle": 55,
+        "env_mode": "B",
+        "kl_base_cur": 1.036,
+        "entropy_ratio": 0.7373,
+        "val_loss": 4.5134,
+        "effective_kl_base_weight": 0.4088,
+        "logodds_mean": -0.2518,
+        "alive": true
+      },
+      {
+        "cycle": 56,
+        "env_mode": "B",
+        "kl_base_cur": 1.168,
+        "entropy_ratio": 0.7172,
+        "val_loss": 4.5739,
+        "effective_kl_base_weight": 0.4627,
+        "logodds_mean": -0.174,
+        "alive": true
+      },
+      {
+        "cycle": 57,
+        "env_mode": "B",
+        "kl_base_cur": 1.2584,
+        "entropy_ratio": 0.6971,
+        "val_loss": 4.6284,
+        "effective_kl_base_weight": 0.5057,
+        "logodds_mean": -0.1187,
+        "alive": true
+      },
+      {
+        "cycle": 58,
+        "env_mode": "B",
+        "kl_base_cur": 1.2993,
+        "entropy_ratio": 0.6813,
+        "val_loss": 4.6599,
+        "effective_kl_base_weight": 0.531,
+        "logodds_mean": -0.0494,
+        "alive": true
+      },
+      {
+        "cycle": 59,
+        "env_mode": "B",
+        "kl_base_cur": 1.3448,
+        "entropy_ratio": 0.6613,
+        "val_loss": 4.676,
+        "effective_kl_base_weight": 0.549,
+        "logodds_mean": 0.0143,
+        "alive": true
+      },
+      {
+        "cycle": 60,
+        "env_mode": "B",
+        "kl_base_cur": 1.3727,
+        "entropy_ratio": 0.6319,
+        "val_loss": 4.6776,
+        "effective_kl_base_weight": 0.574,
+        "logodds_mean": 0.0928,
+        "alive": true
+      },
+      {
+        "cycle": 61,
+        "env_mode": "B",
+        "kl_base_cur": 1.4521,
+        "entropy_ratio": 0.5963,
+        "val_loss": 4.6762,
+        "effective_kl_base_weight": 0.5918,
+        "logodds_mean": 0.1572,
+        "alive": true
+      },
+      {
+        "cycle": 62,
+        "env_mode": "B",
+        "kl_base_cur": 1.4415,
+        "entropy_ratio": 0.5868,
+        "val_loss": 4.6533,
+        "effective_kl_base_weight": 0.653,
+        "logodds_mean": 0.2045,
+        "alive": true
+      },
+      {
+        "cycle": 63,
+        "env_mode": "B",
+        "kl_base_cur": 1.5193,
+        "entropy_ratio": 0.5639,
+        "val_loss": 4.6446,
+        "effective_kl_base_weight": 0.644,
+        "logodds_mean": 0.2404,
+        "alive": true
+      },
+      {
+        "cycle": 64,
+        "env_mode": "B",
+        "kl_base_cur": 1.4293,
+        "entropy_ratio": 0.5778,
+        "val_loss": 4.6167,
+        "effective_kl_base_weight": 0.717,
+        "logodds_mean": 0.2402,
+        "alive": true
+      },
+      {
+        "cycle": 65,
+        "env_mode": "B",
+        "kl_base_cur": 1.1703,
+        "entropy_ratio": 0.6188,
+        "val_loss": 4.5251,
+        "effective_kl_base_weight": 0.6339,
+        "logodds_mean": 0.2811,
+        "alive": true
+      },
+      {
+        "cycle": 66,
+        "env_mode": "B",
+        "kl_base_cur": 0.9351,
+        "entropy_ratio": 0.67,
+        "val_loss": 4.4632,
+        "effective_kl_base_weight": 0.5061,
+        "logodds_mean": 0.3124,
+        "alive": true
+      },
+      {
+        "cycle": 67,
+        "env_mode": "B",
+        "kl_base_cur": 0.8481,
+        "entropy_ratio": 0.6982,
+        "val_loss": 4.4398,
+        "effective_kl_base_weight": 0.4038,
+        "logodds_mean": 0.3302,
+        "alive": true
+      },
+      {
+        "cycle": 68,
+        "env_mode": "B",
+        "kl_base_cur": 0.8421,
+        "entropy_ratio": 0.7016,
+        "val_loss": 4.4407,
+        "effective_kl_base_weight": 0.3531,
+        "logodds_mean": 0.2895,
+        "alive": true
+      },
+      {
+        "cycle": 69,
+        "env_mode": "B",
+        "kl_base_cur": 0.9082,
+        "entropy_ratio": 0.6887,
+        "val_loss": 4.4946,
+        "effective_kl_base_weight": 0.3496,
+        "logodds_mean": 0.2669,
+        "alive": true
+      },
+      {
+        "cycle": 70,
+        "env_mode": "B",
+        "kl_base_cur": 0.9814,
+        "entropy_ratio": 0.6761,
+        "val_loss": 4.5318,
+        "effective_kl_base_weight": 0.3881,
+        "logodds_mean": 0.2633,
+        "alive": true
+      },
+      {
+        "cycle": 71,
+        "env_mode": "B",
+        "kl_base_cur": 1.0484,
+        "entropy_ratio": 0.6597,
+        "val_loss": 4.5724,
+        "effective_kl_base_weight": 0.4308,
+        "logodds_mean": 0.2986,
+        "alive": true
+      },
+      {
+        "cycle": 72,
+        "env_mode": "B",
+        "kl_base_cur": 1.1465,
+        "entropy_ratio": 0.6343,
+        "val_loss": 4.6159,
+        "effective_kl_base_weight": 0.4699,
+        "logodds_mean": 0.3058,
+        "alive": true
+      },
+      {
+        "cycle": 73,
+        "env_mode": "B",
+        "kl_base_cur": 1.0728,
+        "entropy_ratio": 0.6455,
+        "val_loss": 4.5776,
+        "effective_kl_base_weight": 0.5027,
+        "logodds_mean": 0.3425,
+        "alive": true
+      },
+      {
+        "cycle": 74,
+        "env_mode": "B",
+        "kl_base_cur": 0.936,
+        "entropy_ratio": 0.6804,
+        "val_loss": 4.5547,
+        "effective_kl_base_weight": 0.4841,
+        "logodds_mean": 0.3311,
+        "alive": true
+      },
+      {
+        "cycle": 75,
+        "env_mode": "B",
+        "kl_base_cur": 0.8669,
+        "entropy_ratio": 0.7065,
+        "val_loss": 4.5951,
+        "effective_kl_base_weight": 0.4043,
+        "logodds_mean": 0.3061,
+        "alive": true
+      },
+      {
+        "cycle": 76,
+        "env_mode": "B",
+        "kl_base_cur": 0.9336,
+        "entropy_ratio": 0.6995,
+        "val_loss": 4.645,
+        "effective_kl_base_weight": 0.364,
+        "logodds_mean": 0.307,
+        "alive": true
+      },
+      {
+        "cycle": 77,
+        "env_mode": "B",
+        "kl_base_cur": 0.9345,
+        "entropy_ratio": 0.7001,
+        "val_loss": 4.6223,
+        "effective_kl_base_weight": 0.4029,
+        "logodds_mean": 0.3104,
+        "alive": true
+      },
+      {
+        "cycle": 78,
+        "env_mode": "B",
+        "kl_base_cur": 0.8661,
+        "entropy_ratio": 0.6988,
+        "val_loss": 4.5398,
+        "effective_kl_base_weight": 0.4035,
+        "logodds_mean": 0.3403,
+        "alive": true
+      },
+      {
+        "cycle": 79,
+        "env_mode": "B",
+        "kl_base_cur": 0.8359,
+        "entropy_ratio": 0.6968,
+        "val_loss": 4.5224,
+        "effective_kl_base_weight": 0.3636,
+        "logodds_mean": 0.38,
+        "alive": true
+      },
+      {
+        "cycle": 80,
+        "env_mode": "B",
+        "kl_base_cur": 0.8889,
+        "entropy_ratio": 0.6821,
+        "val_loss": 4.567,
+        "effective_kl_base_weight": 0.346,
+        "logodds_mean": 0.3955,
+        "alive": true
+      },
+      {
+        "cycle": 81,
+        "env_mode": "B",
+        "kl_base_cur": 0.9244,
+        "entropy_ratio": 0.6795,
+        "val_loss": 4.6059,
+        "effective_kl_base_weight": 0.3769,
+        "logodds_mean": 0.4289,
+        "alive": true
+      },
+      {
+        "cycle": 82,
+        "env_mode": "B",
+        "kl_base_cur": 0.8257,
+        "entropy_ratio": 0.7146,
+        "val_loss": 4.628,
+        "effective_kl_base_weight": 0.3976,
+        "logodds_mean": 0.461,
+        "alive": true
+      },
+      {
+        "cycle": 83,
+        "env_mode": "B",
+        "kl_base_cur": 0.7297,
+        "entropy_ratio": 0.7507,
+        "val_loss": 4.6395,
+        "effective_kl_base_weight": 0.34,
+        "logodds_mean": 0.5019,
+        "alive": true
+      },
+      {
+        "cycle": 84,
+        "env_mode": "B",
+        "kl_base_cur": 0.6641,
+        "entropy_ratio": 0.7811,
+        "val_loss": 4.6532,
+        "effective_kl_base_weight": 0.284,
+        "logodds_mean": 0.5538,
+        "alive": true
+      },
+      {
+        "cycle": 85,
+        "env_mode": "B",
+        "kl_base_cur": 0.6746,
+        "entropy_ratio": 0.7827,
+        "val_loss": 4.7163,
+        "effective_kl_base_weight": 0.2457,
+        "logodds_mean": 0.5967,
+        "alive": true
+      },
+      {
+        "cycle": 86,
+        "env_mode": "B",
+        "kl_base_cur": 0.7741,
+        "entropy_ratio": 0.7528,
+        "val_loss": 4.8799,
+        "effective_kl_base_weight": 0.2518,
+        "logodds_mean": 0.6064,
+        "alive": true
+      },
+      {
+        "cycle": 87,
+        "env_mode": "B",
+        "kl_base_cur": 0.9084,
+        "entropy_ratio": 0.7137,
+        "val_loss": 5.0,
+        "effective_kl_base_weight": 0.3099,
+        "logodds_mean": 0.614,
+        "alive": true
+      },
+      {
+        "cycle": 88,
+        "env_mode": "B",
+        "kl_base_cur": 0.9835,
+        "entropy_ratio": 0.6924,
+        "val_loss": 5.0186,
+        "effective_kl_base_weight": 0.3882,
+        "logodds_mean": 0.5732,
+        "alive": true
+      },
+      {
+        "cycle": 89,
+        "env_mode": "B",
+        "kl_base_cur": 1.0493,
+        "entropy_ratio": 0.6833,
+        "val_loss": 5.0193,
+        "effective_kl_base_weight": 0.4321,
+        "logodds_mean": 0.523,
+        "alive": true
+      },
+      {
+        "cycle": 90,
+        "env_mode": "B",
+        "kl_base_cur": 1.1764,
+        "entropy_ratio": 0.6594,
+        "val_loss": 5.0352,
+        "effective_kl_base_weight": 0.4704,
+        "logodds_mean": 0.5318,
+        "alive": true
+      },
+      {
+        "cycle": 91,
+        "env_mode": "B",
+        "kl_base_cur": 1.205,
+        "entropy_ratio": 0.6557,
+        "val_loss": 4.9782,
+        "effective_kl_base_weight": 0.5072,
+        "logodds_mean": 0.5498,
+        "alive": true
+      },
+      {
+        "cycle": 92,
+        "env_mode": "B",
+        "kl_base_cur": 1.1293,
+        "entropy_ratio": 0.6587,
+        "val_loss": 4.8376,
+        "effective_kl_base_weight": 0.5136,
+        "logodds_mean": 0.5782,
+        "alive": true
+      },
+      {
+        "cycle": 93,
+        "env_mode": "B",
+        "kl_base_cur": 1.0048,
+        "entropy_ratio": 0.6689,
+        "val_loss": 4.6866,
+        "effective_kl_base_weight": 0.5011,
+        "logodds_mean": 0.6147,
+        "alive": true
+      },
+      {
+        "cycle": 94,
+        "env_mode": "B",
+        "kl_base_cur": 1.0203,
+        "entropy_ratio": 0.6602,
+        "val_loss": 4.644,
+        "effective_kl_base_weight": 0.4445,
+        "logodds_mean": 0.6621,
+        "alive": true
+      },
+      {
+        "cycle": 95,
+        "env_mode": "B",
+        "kl_base_cur": 1.034,
+        "entropy_ratio": 0.662,
+        "val_loss": 4.6242,
+        "effective_kl_base_weight": 0.4535,
+        "logodds_mean": 0.6957,
+        "alive": true
+      },
+      {
+        "cycle": 96,
+        "env_mode": "B",
+        "kl_base_cur": 0.9949,
+        "entropy_ratio": 0.6756,
+        "val_loss": 4.5799,
+        "effective_kl_base_weight": 0.4615,
+        "logodds_mean": 0.7137,
+        "alive": true
+      },
+      {
+        "cycle": 97,
+        "env_mode": "B",
+        "kl_base_cur": 0.963,
+        "entropy_ratio": 0.6839,
+        "val_loss": 4.5366,
+        "effective_kl_base_weight": 0.4387,
+        "logodds_mean": 0.7063,
+        "alive": true
+      },
+      {
+        "cycle": 98,
+        "env_mode": "B",
+        "kl_base_cur": 0.9372,
+        "entropy_ratio": 0.6964,
+        "val_loss": 4.5084,
+        "effective_kl_base_weight": 0.4201,
+        "logodds_mean": 0.7205,
+        "alive": true
+      },
+      {
+        "cycle": 99,
+        "env_mode": "B",
+        "kl_base_cur": 0.8762,
+        "entropy_ratio": 0.712,
+        "val_loss": 4.4661,
+        "effective_kl_base_weight": 0.405,
+        "logodds_mean": 0.7496,
+        "alive": true
+      },
+      {
+        "cycle": 100,
+        "env_mode": "B",
+        "kl_base_cur": 0.9155,
+        "entropy_ratio": 0.7058,
+        "val_loss": 4.4709,
+        "effective_kl_base_weight": 0.3694,
+        "logodds_mean": 0.8123,
+        "alive": true
+      }
+    ]
+  }
+}

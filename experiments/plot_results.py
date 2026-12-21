@@ -774,6 +774,14 @@ def main() -> None:
             plot_conditional_tacit(ct_data, assets_dir / f"{prefix}.png")
             print(f"Generated {assets_dir / f'{prefix}.png'}")
 
+    kl_ba_path = res_dir / "kl_brake_before_after.json"
+    if kl_ba_path.exists():
+        from experiments.kl_brake_before_after import plot_kl_brake_before_after
+
+        kl_ba_data = json.loads(kl_ba_path.read_text(encoding="utf-8"))
+        plot_kl_brake_before_after(kl_ba_data, assets_dir / "kl_brake_before_after.png")
+        print(f"Generated {assets_dir / 'kl_brake_before_after.png'}")
+
 
 if __name__ == "__main__":
     main()

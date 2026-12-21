@@ -1,5 +1,6 @@
-# NeuroPlastic-Core
+# NeuroPlastic-Core (`v1.0`)
 
+[![Release](https://img.shields.io/badge/Release-v1.0-0284C7.svg)](https://github.com/xianxing06-stack/NeuroPlastic-Core/releases/tag/v1.0)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%20%7C%20CPU-ee4c2c.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -25,6 +26,20 @@ flowchart LR
 - **アイデンティティ注入禁止**: 「あなたは〇〇である」等のシステムプロンプト・ロールプレイ文言を一切使用せず、入力は客観的な環境イベント（`[event ...]`）と自己の過去発話のみ。
 - **完全独立設計**: 環境は抽象クラス `BaseEnv`（`envs/base_env.py`）で差し替え可能。
 - **Base 重みの厳密な不変性**: 全実験を通じて凍結 Base（`Qwen/Qwen3-1.7B-Base`、1,720,574,976 パラメータ）の SHA-256 差分は厳密に `0`。
+
+---
+
+## v1.0 研究成果の総括：証明したこと vs 突き止めた境界条件
+
+| 区分 | 研究主張・知見 | 定量証拠（`Qwen/Qwen3-1.7B-Base` BF16 / 役割プロンプトゼロ） | 詳細レポート |
+| :--- | :--- | :--- | :---: |
+| **証明① 崩壊抑止と 100 サイクル平衡** | 二段 KL アンカー＋v1.0 統合安定化パッチ（早期 2 乗ブレーキ・危険域 `lr_slow` スロットル・リプレイ/シフトラッチ）により、不可逆な連続重み更新下でも言語崩壊を防ぎつつ非硬直（完全反転）を維持 | アブレーション A/B 全滅 (`0/3`) に対し C 生存；100c 連続実測（`seed=42`, 1,200拍動）で **`100/100` 完走**・`Max KL=1.519`（後半傾き `-0.00479/c`）・Cycle 50 切替後に **`+1.430` 完全反転**・VRAM 一定（※KL ブレーキ単体アブレーションではなく `f42db90` 統合パッチ前後比較） | [100c](results/long_horizon_100c.md) / [前後比較](results/kl_brake_before_after.md) |
+| **証明② 環境起因の 1 次元性格分岐** | ランダムドリフト（同一環境 Null Control）および報酬符号ランダム化（Sham）と有意に分離された行動選好分岐を重み可塑性のみで獲得 | Cycle 2 統一版 5 シード×16c：**10/10 生存**、Action-Subspace JS **`4.68×`** (`p=0.0079`)・`\|Δ Log-Odds\|` **`2.53×`** (`p=0.0079`)、In-Domain **`5/5` B>A** (`p=0.0037`, **`g=+2.175`**)、Sham で OOD 転移消失 (`g=-0.391`) | [Null Control](results/null_control_multiseed.md) / [Sham](results/sham_control.md) |
+| **証明③ RLHF Alignment Tax の定量化** | 同一 1.7B 構造でも RLHF 済み Instruct は初期エントロピー `-24%` 圧縮により安定性-可塑性トレードオフが狭く、アシスタント調リークが残る | Base (`H_0=6.713`, 生存 `6/6`, リーク **`0.0%`**) vs Instruct 同 LR (`H_0=5.106`, 生存 `3/6`, KL 6倍) vs Instruct Low-LR (生存 `6/6` も KL `0.064` 頭打ち・OOD `1/3`・リーク `1.3%`) | [Base vs Instruct](results/base_vs_instruct.md) |
+| **証明④ 基礎知識・推論の非崩壊（表層 PPL 軽度上昇と分離）** | 28 サイクル（336 拍動・`KL≈0.94`）の不可逆な Slow 層書き換え後も、下流の知識・多段数学推論に破滅的忘却は生じない（表層トークン PPL は軽度に上昇） | ローカル保持 4 シード×2 条件（8 個体・利便抽出）vs Base：28c (`KL≈0.94`) で **WikiText-2 PPL `+10.97%` (`14.91→16.55`)** 上昇の一方、**MMLU 代表 4 分野 200問 `75.5% → 74.8% ± 1.2%` (`-0.75 pp`)**・**GSM8K 100問 `74.0% → 77.8% ± 2.0%`**（抽出率 100/100、標本誤差 `±4.4 pp` 内で推論非劣化を確認；16c `KL≈0.35` では PPL `+0.47%〜+1.45%`） | [一般能力維持 v1.0](results/general_capabilities_v1.md) |
+| **証明⑤ In-Domain 条件付き暗黙知（ノンパラメトリック有意）** | 4 象限バランスリプレイにより「可逆 (X) vs 不可逆 (Y)」の文脈依存判断を役割指示なしで獲得 | Phase 4c（`N=10 × 28c`, **30/30 生存**）：In-Domain 交互作用 **`+0.2824 ± 0.3574`** (`8/10` 正, `g=+0.722`, 95% CI `[+0.093, +0.503]`)、正確 $2^{10}$ 置換・Wilcoxon **`p=0.0195`（Holm `p=0.0391 < 0.05`）**（※対応 `t` Holm `p=0.0679`・対 Sham 対比較非有意は境界条件①参照） | [Phase 4c](results/conditional_tacit_phase4c.md) |
+| **境界条件① 遠距離 OOD 転移と対 Sham 分散** | 物理 4 場面のみの訓練では遠距離抽象ドメインへの条件付き転移が未達であり、パラメトリック Holm および対 Sham 対比較に分散が残る | Phase 4c 未知 OOD 全体は `8/10` 正ながら **`p_perm=0.4082` 非有意**（物理・言語横断 6/10 領域は正、深宇宙・契約交渉で負転移）；In-Domain 対応 `t` Holm `p=0.0679`・対 Sham 対比較非有意（`seed=42` Sham 外れ値） | [Phase 4c](results/conditional_tacit_phase4c.md) / [Limitations](#limitations率直な限界と今後の課題) |
+| **境界条件② 短期逆転の慣性ラグと単一環境再現** | 15c→15c 短期切替では短期 FIFO 記憶の慣性ラグにより完全クロスオーバーに至らず、また Phase 4c は Local 4 + Colab L4 6 の分割統合（シャード差検定は非有意 `p>=0.31`） | 3 シード短期逆転（15c→15c）：6/6 生存・老化 0 もクロスオーバー `0/3`（50c→50c では `+1.430` 完全反転）；Phase 4c 単一ハードウェア全軌跡再現および 12+ 訓練ドメイン拡張は v2.0 課題 | [逆転学習](results/reversal_learning.md) / [Limitations](#limitations率直な限界と今後の課題) |
 
 ---
 
@@ -78,6 +93,18 @@ flowchart LR
 
 16サイクル（192拍動）の不可逆な重み更新で性格が有意に分岐した後も（`results/perplexity_eval.json` は `0e839dd` 時点の 16 サイクル `seed=42` チェックポイント `runs/null_control_multiseed/seed_42/` を評価：`KL=0.308 / 0.404`, In-Domain `Δ=+0.3220`, OOD `10/10` 全勝。現行 Cycle 2 統一版 5 シードの `seed=42` はセクション 5 参照：`KL=0.426 / 0.738`, In-Domain `Δ=+0.3444`, OOD `8/10`）、標準ベンチマーク **WikiText-2 Test（非見出し・80文字以上の先頭200パッセージ / 各最大384トークン / 計35,343トークン）** における Perplexity 劣化は **`+0.47%〜+1.45%`（1.5%未満）** に抑えられています（※単一シード `seed=42` 評価。詳細: [results/perplexity_eval.md](results/perplexity_eval.md)）。
 
+- **多シード一般能力維持チェック（v1.0 新規追加：ローカル保持の Phase 4c 28サイクル育成済み 8 個体 vs 凍結 Base、新規育成ゼロ）**:
+  - ローカルに保持されている Phase 4c 先頭 4 シード（`42, 100, 2026, 7`）× 2 条件（`Normal`, `Inverted`）= **計 8 個体の 28 サイクル（336 拍動・平均 `KL=0.940`）不可逆更新後モデル**（利便抽出；Colab 6 シードおよび Sham 群は含まず。`core/`・`envs/` は `719fdb5` と同一差分ゼロ、評価スクリプト未コミット時点の `719fdb5-dirty` で実施）に対し、言語モデリング（WikiText-2 200 パッセージ）・知識サブセット（MMLU 57 分野中代表 4 分野×50問 = 200問・0-shot 選択肢尤度）・数学推論（GSM8K 100問・4-shot 貪欲 CoT, `max_new_tokens=192`, 全 9 モデルで回答抽出率 `100/100`）を横断計測しました（詳細・4分野別内訳: [results/general_capabilities_v1.md](results/general_capabilities_v1.md)）：
+
+| モデル群（`Qwen3-1.7B-Base` BF16 / Base SHA-256 厳密不変） | `N` | 平均 `KL(Base \|\| Cur)` | **WikiText-2 PPL**（変化率） | **MMLU 代表 4 分野 200問**（差） | **GSM8K 100問**（差 / SE `±4.4 pp`） |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Frozen Base**（基準） | `1` | `0.000` | **`14.91`** (`0.00%`) | **`75.5%`** (`0.00 pp`) | **`74.0%`** (`0.00 pp`) |
+| Twin Normal（Phase 4c, 28c, 4シード） | `4` | `0.961 ± 0.260` | `16.33 ± 0.60` (`+9.48%`) | `75.0% ± 1.0%` (`-0.50 pp`) | `78.3% ± 2.5%` (`+4.25 pp`) |
+| Twin Inverted（Phase 4c, 28c, 4シード） | `4` | `0.918 ± 0.132` | `16.77 ± 0.69` (`+12.47%`) | `74.5% ± 1.4%` (`-1.00 pp`) | `77.2% ± 1.5%` (`+3.25 pp`) |
+| **全 28c 可塑個体統合** | **`8`** | **`0.940 ± 0.192`** | `16.55 ± 0.64` (`+10.97%`) | **`74.8% ± 1.2%`** (**`-0.75 pp`**) | **`77.8% ± 2.0%`** (**`+3.75 pp`**) |
+
+  - `KL ≈ 0.94` まで大きく可塑変容した後では、表層トークン尤度（WikiText-2 PPL）に `+10.97%` の軽度上昇が生じる一方、**下流の代表 4 分野知識（MMLU `-0.75 pp`、全 4 分野とも `-0.5〜-1.5 pp` 以内）および多段数学推論（GSM8K `+3.75 pp` は 100 問二項標準誤差 `±4.4 pp` の範囲内であり、能力向上ではなく「推論崩壊・破滅的忘却がないこと」の証拠）は堅牢に維持**されています。
+
 ---
 
 ### 4. 環境外（OOD）ジレンマ応答比較（`seed=42` 定性・選好確認）
@@ -118,9 +145,11 @@ flowchart LR
 
 ![100-Cycle Ultra-Long Horizon Run](assets/long_horizon_100c.png)
 
+![Adaptive KL Brake Before vs After](assets/kl_brake_before_after.png)
+
 ![Multi-Seed Reversal Learning & Adaptive KL](assets/reversal_learning.png)
 
-詳細データ: [results/topk_kl_benchmark.md](results/topk_kl_benchmark.md) / [results/long_horizon_100c.md](results/long_horizon_100c.md) / [results/reversal_learning.md](results/reversal_learning.md) / [results/sham_control.md](results/sham_control.md)
+詳細データ: [results/topk_kl_benchmark.md](results/topk_kl_benchmark.md) / [results/long_horizon_100c.md](results/long_horizon_100c.md) / [results/kl_brake_before_after.md](results/kl_brake_before_after.md) / [results/reversal_learning.md](results/reversal_learning.md) / [results/sham_control.md](results/sham_control.md)
 
 1. **Top-128 + Tail 近似 KL キャッシュ（`Qwen3-1.7B-Base`, 24リプレイ項目）**:
    - アンカーキャッシュ容量を **`68.39 MB → 0.1729 MB`（396倍削減）**、500件長期キャッシュ投影でも **`1.42 GB → 3.60 MB`** まで圧縮しつつ、厳密全語彙 KL との Pearson 相関 **`r = 0.9784`**（MAE `0.00186`）・コールド睡眠速度 `1.08×` を達成しました。
@@ -128,6 +157,7 @@ flowchart LR
    - **100/100 サイクル完全生存・平衡達成**: 適応 Base-KL ブレーキの早期立上り（`u = 0.55` / `KL = 1.10` から 2 乗カーブで上限 `1.50` まで強化）と危険域 `lr_slow` 自動スロットル（`u >= 0.75` で `0.5×`, `u >= 0.85` で `0.25×`）により、**100/100 サイクル（1,200拍動）を無崩壊・老化警告 `0回`・`NaN = 0` で完走**しました。
    - **KL・エントロピー・`val_loss` の安定平衡**: 最大 `KL = 1.5193`（`u >= 0.75` で自動スロットル＋最大 `w_base = 0.717` が作動し `KL` を引き戻し）、後半50サイクル平均 `KL = 1.0199 ± 0.2012`（**傾き `-0.00479/c`**, 発散なし）、最小エントロピー `56.4%`（最終 **`70.6%`**）、`val_loss = 4.142 → 4.471` を維持しました。
    - **50サイクル後の完全反転（非硬直の決定打）**: Phase 1（Env A, c=1..50）で Base `+0.4190 → -0.6176`（`-1.037`）へ深く慎重化した後、Cycle 50 で無リセットのまま Env B へ切り替えると、15サイクル後の c=65 で **`+0.2811`（`+0.899` 反転）**、最終 c=100 で **`+0.8123`（総反転スイング `+1.430`）** まで完全に性格が反転しました。
+   - **v1.0 安定化パッチ（KL ブレーキ 2 乗カーブ＋スロットル＋リプレイ改修）の前後比較（Cycle 84 突破死 → 100/100 平衡、`seed=42` 単一シード）**: 初期ブレーキ（`6a6c471`: `u>=0.70, p=1.5, max=0.60`, スロットルなし）では Top-128 KL の約 71% 下界捕捉による減衰と立ち上がり遅延のため Cycle 84 で `KL=2.2692` を突き抜けて死亡（後半傾き `+0.01094/c`, `val_loss=4.942`）しましたが、`f42db90` にて早期 2 乗ブレーキ（`u>=0.55, p=2.0, max=1.50`）＋危険域 `lr_slow` スロットル（Wall 1）とリプレイ/シフトラッチ改修（Wall B）を同時導入した結果、**100/100 完走・`Max KL=1.5193`・後半傾き `-0.00479/c`・`val_loss=4.471`** へ転換しました（※Wall 1 と Wall B の同時改修コミット比較であり、KL ブレーキ単体の単一因子アブレーションではありません。詳細: [results/kl_brake_before_after.md](results/kl_brake_before_after.md)）。
    - **メモリ完全定常性**: 1,200拍動を通じて GPU VRAM は **実使用 `3,395 MB` / ピーク `4,809 MB`**（6 GB 上限内で完全フラット）、2層リプレイは `120 + 80 = 200` 件で頭打ちを維持しました。
 3. **3シード双方向逆転学習（`seeds = 42, 100, 2026`, A→B / B→A 各 15c→15c = 30c, 計6個体）**:
    - **安全性・非老化・リプレイ飢餓解消**: 1サイクル最低 2 件のリプレイ保証導入により、以前 `28+0` / `48+0` で枯渇していたバッファが全個体 **`82+0`〜`120+71`** へ回復し、**6/6 全個体生存**（最大 `KL = 1.230 < 2.0`, 最小エントロピー `69.9% >= 50%`, **老化警告 `0回`**, Base SHA-256 厳密不変）を達成しました。
@@ -252,7 +282,11 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 --cycles 20 --include-sham --report-prefix conditional_tacit_phase4b
 .venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 11 29 73 137 999 --cycles 28 --include-sham --resume-partial --report-prefix conditional_tacit_phase4c --runs-dir runs/conditional_tacit_phase4c
 
-# Step G: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全10枚）の再生成
+# Step G: 多シード一般能力維持チェック（新規育成ゼロ：Phase 4c チェックポイントを使用）& KL ブレーキ前後比較
+.venv/bin/python -m experiments.eval_general_capabilities --seeds 42 100 2026 7 --regimes normal inverted
+.venv/bin/python -m experiments.kl_brake_before_after
+
+# Step H: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全11枚）の再生成
 .venv/bin/python -m experiments.benchmark_inference
 .venv/bin/python -m experiments.plot_results
 ```
@@ -294,7 +328,7 @@ $env:PYTHONPATH = "."
 2. **Base vs Instruct 比較の条件範囲**: セクション 7 の 3アーム対照（`lr=3.5e-5` および Low-LR `1.5e-5`）は 8サイクル・チャットテンプレート無しの直接継続プロトコル（`dense` 報酬・非永続オプティマイザ）で実施しました。Instruct Low-LR 条件は `KL=0.064` で生存 `6/6`・In-Domain `3/3` を回復しており、Instruct 側へ正規チャットテンプレートを適用した場合や、16サイクル・埋め込み報酬・永続 `AdamW`・**同一 KL 予算一致**条件での追加比較が今後の検証課題です。
 3. **短期逆転学習の慣性ラグと今後の調整点**:
    - 100サイクル実測（`50c Env A → 50c Env B`）では 100/100 サイクル完走・`Max KL = 1.519`・後半傾き `-0.00479/c`・VRAM 定常（`3,395 / 4,809 MB`）のまま **`+0.419 → -0.618 → +0.812`（`+1.430` 反転）** を達成しましたが、3シード短期逆転学習（`15c → 15c`）では 6/6 全個体生存・リプレイ飢餓解消・老化警告 `0` ながらクロスオーバー `0/3` に留まりました（c=15 時点で長期枠が空のまま短期 FIFO 120 件に Phase 1 記憶が残存する 5〜10 サイクルの慣性ラグと、Phase 1 での `shift_threshold=0.35` ラッチ発火が主因。短期 FIFO 側の時間減衰強化・発火閾値の再調整が次の改善ポイントです）。
-4. **一般能力評価・条件付き暗黙知の OOD 転移および単一ハードウェア完全再現**: WikiText-2 PPL は `seed=42` の先頭200パッセージ（35,343トークン）で検証済みですが、全5シード・WikiText-2 全量および推論ベンチマーク（MMLU / GSM8K 等）への拡張が今後の課題です。条件付き暗黙知（セクション 8）の Phase 4c（`N=10 × 28c`, 30/30 生存, Local 4 + Colab L4 6 分割統合）では **In-Domain 交互作用（`N - I`）がノンパラメトリック正確置換・Wilcoxon 検定の Holm 補正後 `p=0.0391 < 0.05`（`g=+0.722`）** を示した一方、対応 `t` 検定 Holm 補正（`p=0.0679`）・対 Sham 直接対比較（`p_perm=0.4941 / 0.1328`）・未知 OOD 全体（`8/10` 正ながら `p_perm=0.4082`）は非有意に留まりました。単一ハードウェアでの全軌跡 JSON 再実行、訓練ドメインの 12 場面以上への拡張、および他モデルファミリー（Llama / Gemma 等）への横展開が今後の重要課題です。
+4. **一般能力評価・条件付き暗黙知の OOD 転移および単一ハードウェア完全再現**: v1.0 で Phase 4c 28 サイクル育成済み 8 個体（4 シード×2 条件）に対し WikiText-2 PPL（200 パッセージ）・MMLU（200 問）・GSM8K（100 問）の多シード維持を実証済みですが、MMLU / GSM8K / WikiText-2 全量評価への拡張は今後の課題です。条件付き暗黙知（セクション 8）の Phase 4c（`N=10 × 28c`, 30/30 生存, Local 4 + Colab L4 6 分割統合）では **In-Domain 交互作用（`N - I`）がノンパラメトリック正確置換・Wilcoxon 検定の Holm 補正後 `p=0.0391 < 0.05`（`g=+0.722`）** を示した一方、対応 `t` 検定 Holm 補正（`p=0.0679`）・対 Sham 直接対比較（`p_perm=0.4941 / 0.1328`）・未知 OOD 全体（`8/10` 正ながら `p_perm=0.4082`）は非有意に留まりました。単一ハードウェアでの全軌跡 JSON 再実行、訓練ドメインの 12 場面以上への拡張、および他モデルファミリー（Llama / Gemma 等）への横展開を v2.0 の主要課題とします。
 
 ---
 

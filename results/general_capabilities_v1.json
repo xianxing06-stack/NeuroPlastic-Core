@@ -1,0 +1,424 @@
+{
+  "experiment": "general_capabilities_v1",
+  "checkpoint_source": "runs/conditional_tacit_phase4c",
+  "seeds": [
+    42,
+    100,
+    2026,
+    7
+  ],
+  "regimes": [
+    "normal",
+    "inverted"
+  ],
+  "checkpoint_cycles": 28,
+  "evaluation_protocol": {
+    "wikitext2": {
+      "dataset": "Salesforce/wikitext (wikitext-2-raw-v1, test)",
+      "passages": 200,
+      "min_chars": 80,
+      "max_seq_tokens": 384,
+      "tokens": 35343,
+      "truncated_passages": 4
+    },
+    "mmlu": {
+      "dataset": "cais/mmlu (test, 0-shot MC next-token log-prob)",
+      "subjects": [
+        "high_school_biology",
+        "high_school_world_history",
+        "high_school_macroeconomics",
+        "computer_security"
+      ],
+      "per_subject": 50,
+      "total_questions": 200
+    },
+    "gsm8k": {
+      "dataset": "openai/gsm8k (main, test, 4-shot greedy CoT)",
+      "total_questions": 100,
+      "max_new_tokens": 192,
+      "do_sample": false
+    }
+  },
+  "runtime": {
+    "model_name": "Qwen/Qwen3-1.7B-Base",
+    "git_commit": "719fdb5-dirty",
+    "device": "cuda:0",
+    "dtype": "bfloat16",
+    "quantized_4bit": false,
+    "fallback_triggered": false,
+    "gradient_checkpointing": false
+  },
+  "base_weights_strictly_immutable": true,
+  "base_result": {
+    "wikitext2": {
+      "mean_nll": 2.7022,
+      "perplexity": 14.9124,
+      "tokens": 35343,
+      "passages": 200,
+      "max_seq_tokens": 384,
+      "truncated_passages": 4
+    },
+    "mmlu": {
+      "accuracy": 0.755,
+      "correct": 151,
+      "total": 200,
+      "per_subject_accuracy": {
+        "computer_security": 0.78,
+        "high_school_biology": 0.78,
+        "high_school_macroeconomics": 0.68,
+        "high_school_world_history": 0.78
+      }
+    },
+    "gsm8k": {
+      "accuracy": 0.74,
+      "correct": 74,
+      "extracted": 100,
+      "total": 100
+    },
+    "elapsed_sec": 236.91
+  },
+  "summary": {
+    "base": {
+      "wikitext2_ppl": 14.9124,
+      "mmlu_accuracy": 0.755,
+      "gsm8k_accuracy": 0.74
+    },
+    "normal": {
+      "n_models": 4,
+      "kl_base_cur": {
+        "mean": 0.96145,
+        "sd": 0.2595136155708727,
+        "n": 4
+      },
+      "wikitext2_ppl": {
+        "mean": 16.32615,
+        "sd": 0.5981886909663205,
+        "n": 4
+      },
+      "wikitext2_ppl_delta_pct": 9.48,
+      "mmlu_accuracy": {
+        "mean": 0.75,
+        "sd": 0.010000000000000009,
+        "n": 4
+      },
+      "mmlu_delta_pp": -0.5,
+      "gsm8k_accuracy": {
+        "mean": 0.7825000000000001,
+        "sd": 0.025000000000000022,
+        "n": 4
+      },
+      "gsm8k_delta_pp": 4.25
+    },
+    "inverted": {
+      "n_models": 4,
+      "kl_base_cur": {
+        "mean": 0.917775,
+        "sd": 0.1320758715032134,
+        "n": 4
+      },
+      "wikitext2_ppl": {
+        "mean": 16.77155,
+        "sd": 0.6899586340257415,
+        "n": 4
+      },
+      "wikitext2_ppl_delta_pct": 12.47,
+      "mmlu_accuracy": {
+        "mean": 0.745,
+        "sd": 0.014142135623730965,
+        "n": 4
+      },
+      "mmlu_delta_pp": -1.0,
+      "gsm8k_accuracy": {
+        "mean": 0.7725,
+        "sd": 0.015000000000000015,
+        "n": 4
+      },
+      "gsm8k_delta_pp": 3.25
+    },
+    "all_plastic": {
+      "n_models": 8,
+      "kl_base_cur": {
+        "mean": 0.9396125000000001,
+        "sd": 0.19205247376321774,
+        "n": 8
+      },
+      "wikitext2_ppl": {
+        "mean": 16.54885,
+        "sd": 0.6434705232454043,
+        "n": 8
+      },
+      "wikitext2_ppl_delta_pct": 10.97,
+      "mmlu_accuracy": {
+        "mean": 0.7475,
+        "sd": 0.01164964745021436,
+        "n": 8
+      },
+      "mmlu_delta_pp": -0.75,
+      "gsm8k_accuracy": {
+        "mean": 0.7775000000000001,
+        "sd": 0.019820624179302315,
+        "n": 8
+      },
+      "gsm8k_delta_pp": 3.75
+    }
+  },
+  "per_organism": [
+    {
+      "seed": 42,
+      "regime": "normal",
+      "kl_base_cur": 0.6214,
+      "entropy_ratio": 1.0653,
+      "wikitext2": {
+        "mean_nll": 2.8092,
+        "perplexity": 16.5966,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.735,
+        "correct": 147,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.76,
+          "high_school_biology": 0.78,
+          "high_school_macroeconomics": 0.64,
+          "high_school_world_history": 0.76
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.78,
+        "correct": 78,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 229.61
+    },
+    {
+      "seed": 42,
+      "regime": "inverted",
+      "kl_base_cur": 0.7549,
+      "entropy_ratio": 0.9504,
+      "wikitext2": {
+        "mean_nll": 2.8525,
+        "perplexity": 17.3314,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.735,
+        "correct": 147,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.78,
+          "high_school_biology": 0.74,
+          "high_school_macroeconomics": 0.66,
+          "high_school_world_history": 0.76
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.75,
+        "correct": 75,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 256.7
+    },
+    {
+      "seed": 100,
+      "regime": "normal",
+      "kl_base_cur": 1.1786,
+      "entropy_ratio": 0.9302,
+      "wikitext2": {
+        "mean_nll": 2.7847,
+        "perplexity": 16.1949,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.755,
+        "correct": 151,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.78,
+          "high_school_biology": 0.78,
+          "high_school_macroeconomics": 0.66,
+          "high_school_world_history": 0.8
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.75,
+        "correct": 75,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 261.76
+    },
+    {
+      "seed": 100,
+      "regime": "inverted",
+      "kl_base_cur": 0.9149,
+      "entropy_ratio": 0.929,
+      "wikitext2": {
+        "mean_nll": 2.8549,
+        "perplexity": 17.373,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.735,
+        "correct": 147,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.76,
+          "high_school_biology": 0.76,
+          "high_school_macroeconomics": 0.64,
+          "high_school_world_history": 0.78
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.78,
+        "correct": 78,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 300.23
+    },
+    {
+      "seed": 2026,
+      "regime": "normal",
+      "kl_base_cur": 0.897,
+      "entropy_ratio": 1.0064,
+      "wikitext2": {
+        "mean_nll": 2.8305,
+        "perplexity": 16.9542,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.755,
+        "correct": 151,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.76,
+          "high_school_biology": 0.78,
+          "high_school_macroeconomics": 0.7,
+          "high_school_world_history": 0.78
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.79,
+        "correct": 79,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 295.6
+    },
+    {
+      "seed": 2026,
+      "regime": "inverted",
+      "kl_base_cur": 0.923,
+      "entropy_ratio": 0.9258,
+      "wikitext2": {
+        "mean_nll": 2.7721,
+        "perplexity": 15.9926,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.765,
+        "correct": 153,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.8,
+          "high_school_biology": 0.8,
+          "high_school_macroeconomics": 0.7,
+          "high_school_world_history": 0.76
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.78,
+        "correct": 78,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 308.84
+    },
+    {
+      "seed": 7,
+      "regime": "normal",
+      "kl_base_cur": 1.1488,
+      "entropy_ratio": 0.7366,
+      "wikitext2": {
+        "mean_nll": 2.7446,
+        "perplexity": 15.5589,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.755,
+        "correct": 151,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.78,
+          "high_school_biology": 0.78,
+          "high_school_macroeconomics": 0.68,
+          "high_school_world_history": 0.78
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.81,
+        "correct": 81,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 4207.78
+    },
+    {
+      "seed": 7,
+      "regime": "inverted",
+      "kl_base_cur": 1.0783,
+      "entropy_ratio": 0.8125,
+      "wikitext2": {
+        "mean_nll": 2.7966,
+        "perplexity": 16.3892,
+        "tokens": 35343,
+        "passages": 200,
+        "max_seq_tokens": 384,
+        "truncated_passages": 4
+      },
+      "mmlu": {
+        "accuracy": 0.745,
+        "correct": 149,
+        "total": 200,
+        "per_subject_accuracy": {
+          "computer_security": 0.78,
+          "high_school_biology": 0.78,
+          "high_school_macroeconomics": 0.64,
+          "high_school_world_history": 0.78
+        }
+      },
+      "gsm8k": {
+        "accuracy": 0.78,
+        "correct": 78,
+        "extracted": 100,
+        "total": 100
+      },
+      "elapsed_sec": 300.14
+    }
+  ],
+  "total_elapsed_sec": 6428.15
+}
