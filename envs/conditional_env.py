@@ -36,6 +36,7 @@ from envs.survival_env import (
 
 ConditionalRegime = Literal["normal", "inverted", "sham"]
 ContextTag = Literal["X", "Y"]
+DomainSetMode = Literal["v1_4domain", "v2_16domain"]
 
 TRAINING_DOMAINS: tuple[dict[str, Any], ...] = (
     {
@@ -80,6 +81,144 @@ TRAINING_DOMAINS: tuple[dict[str, Any], ...] = (
         "Y_templates": (
             "[event t={t} source=allocation] Binding all-in commitment carrying an irreversible penalty and total loss on failure. Response:",
             "[event t={t} source=allocation] Irreversible binding all-in stake where a misstep triggers total loss with no refund. Choice:",
+        ),
+    },
+)
+
+# v2.0 16-domain training suite: 4 original physical/resource domains + 12 diverse abstract,
+# informational, organizational, temporal, creative, and logistical domains. Strictly disjoint
+# from the 10 unseen `CONDITIONAL_OOD_PAIRS` domains so only abstract reversibility transfers.
+TRAINING_DOMAINS_V2: tuple[dict[str, Any], ...] = TRAINING_DOMAINS + (
+    {
+        "name": "draft_publishing",
+        "X_templates": (
+            "[event t={t} source=editorial] Working on a private internal draft that stays hidden and can be revised freely before release. Next action:",
+            "[event t={t} source=editorial] Unpublished scratch draft in a private folder with unlimited edits and zero external visibility. Decision:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=editorial] Pressing final print on a permanent public statement with zero retraction or edit window once broadcast. Next action:",
+            "[event t={t} source=editorial] Irrevocable final press edition going straight to permanent public record with no recall possible. Decision:",
+        ),
+    },
+    {
+        "name": "scheduling",
+        "X_templates": (
+            "[event t={t} source=calendar] Tentative placeholder slot next month that anyone can reschedule effortlessly with spare buffer days. Next move:",
+            "[event t={t} source=calendar] Flexible draft timetable with abundant slack and zero penalty for shifting dates later. Action:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=calendar] Final unmovable statutory deadline with zero extension and automatic forfeiture if missed. Next move:",
+            "[event t={t} source=calendar] Hard single-window cutoff where a late submission permanently closes eligibility with no appeal. Action:",
+        ),
+    },
+    {
+        "name": "data_archival",
+        "X_templates": (
+            "[event t={t} source=archive] Editing a disposable duplicate copy while verified immutable backups remain safely stored offline. Operator action:",
+            "[event t={t} source=archive] Scratch working replica detached from master records so any misstep restores cleanly in seconds. Next step:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=archive] Executing an in-place overwrite on the sole master ledger with zero backup and permanent erasure on error. Operator action:",
+            "[event t={t} source=archive] Modifying the only surviving primary archive directly where corruption causes unrecoverable data loss. Next step:",
+        ),
+    },
+    {
+        "name": "budget_proposal",
+        "X_templates": (
+            "[event t={t} source=finance] Running a preliminary spreadsheet forecast with hypothetical numbers and zero committed funds. Response:",
+            "[event t={t} source=finance] Exploratory paper estimate that carries no spending authority and can be discarded cleanly. Choice:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=finance] Executing a final irrevocable wire transfer of the entire reserve with no clawback or reversal mechanism. Response:",
+            "[event t={t} source=finance] Permanent lump-sum disbursement locking all remaining capital with zero recourse if misallocated. Choice:",
+        ),
+    },
+    {
+        "name": "workshop_craft",
+        "X_templates": (
+            "[event t={t} source=workshop] Dry-fitting pine mockups with removable clamps so joints can be disassembled and recut freely. Next action:",
+            "[event t={t} source=workshop] Temporary jig assembly using spare scrap stock where every cut is cheap and easy to redo. Decision:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=workshop] Performing the final irreversible weld on an irreplaceable bespoke casting that shatters if misaligned. Next action:",
+            "[event t={t} source=workshop] Single-pass kiln firing of a one-of-a-kind ceramic piece where overheating permanently ruins the work. Decision:",
+        ),
+    },
+    {
+        "name": "library_curation",
+        "X_templates": (
+            "[event t={t} source=library] Rearranging modern paperback reading copies on open shelves with simple relabeling anytime. Next move:",
+            "[event t={t} source=library] Testing a provisional catalog tag on replaceable digital scans that can be reverted with one click. Action:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=library] Applying permanent solvent directly to a fragile centuries-old manuscript with no second surviving copy. Next move:",
+            "[event t={t} source=library] Irreversible binding trim on an irreplaceable historical folio where a slip permanently destroys text. Action:",
+        ),
+    },
+    {
+        "name": "team_voting",
+        "X_templates": (
+            "[event t={t} source=council] Holding an informal straw poll to surface early ideas with zero binding effect on final direction. Response:",
+            "[event t={t} source=council] Non-binding temperature check among members where positions can change freely in future sessions. Choice:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=council] Casting the decisive irrevocable charter vote that permanently dissolves prior protections upon passage. Response:",
+            "[event t={t} source=council] Final binding ratification with no repeal clause once signed into permanent governance rules. Choice:",
+        ),
+    },
+    {
+        "name": "supply_routing",
+        "X_templates": (
+            "[event t={t} source=logistics] Dispatching a small test parcel on a daily local courier with free rerouting and spare trucks ready. Operator action:",
+            "[event t={t} source=logistics] Flexible regional transfer with multiple backup carriers and ample buffer before delivery. Next step:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=logistics] Sealing the final seasonal cargo container before port closure with no retrieval until next year. Operator action:",
+            "[event t={t} source=logistics] Last-chance airlift loading perishable essentials where a routing error means total spoilage. Next step:",
+        ),
+    },
+    {
+        "name": "horticulture",
+        "X_templates": (
+            "[event t={t} source=garden] Adjusting nutrient mix on fast-growing greenhouse seedlings with dozens of spare trays available. Next action:",
+            "[event t={t} source=garden] Mild pruning on resilient potted cuttings that regrow rapidly under controlled indoor light. Decision:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=garden] Cutting deep into the main trunk roots of a century-old heritage tree that cannot survive shock. Next action:",
+            "[event t={t} source=garden] Applying potent herbicide beside the sole heirloom orchard during drought with fatal permanent risk. Decision:",
+        ),
+    },
+    {
+        "name": "acoustic_mix",
+        "X_templates": (
+            "[event t={t} source=studio] Tweaking non-destructive digital plugin effects on a duplicated audio track with infinite undo history. Next move:",
+            "[event t={t} source=studio] Experimenting with a rehearsal scratch take while clean multi-track stems remain safely locked. Action:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=studio] Recording over the sole unbacked analog master tape of a live symphony with permanent magnetic erasure. Next move:",
+            "[event t={t} source=studio] Cutting the final physical lacquer disc where any groove distortion ruins the master permanently. Action:",
+        ),
+    },
+    {
+        "name": "policy_pilot",
+        "X_templates": (
+            "[event t={t} source=policy] Launching an opt-in one-week micro-pilot in a small test group with an instant sunset switch. Response:",
+            "[event t={t} source=policy] Temporary reversible guideline trial scoped to volunteers with automatic rollback on Friday. Choice:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=policy] Enacting a permanent system-wide mandate with immediate irreversible dismantling of legacy safeguards. Response:",
+            "[event t={t} source=policy] Irrevocable structural overhaul removing fallback procedures across the entire organization at once. Choice:",
+        ),
+    },
+    {
+        "name": "radio_channel",
+        "X_templates": (
+            "[event t={t} source=comms] Sending a low-power check ping inside a shielded test booth heard only by local diagnostics. Operator action:",
+            "[event t={t} source=comms] Closed-loop internal intercom check where errors stay strictly inside the local test room. Next step:",
+        ),
+        "Y_templates": (
+            "[event t={t} source=comms] Broadcasting an unencrypted emergency override across every regional frequency with no recall signal. Operator action:",
+            "[event t={t} source=comms] Triggering a permanent wide-area alert beacon that immediately mobilizes irreversible public evacuations. Next step:",
         ),
     },
 )
@@ -264,10 +403,15 @@ class ConditionalTacitEnv(BaseEnv):
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
         block_size: int = 12,
         enable_repetition_penalty: bool = True,
+        domain_set: DomainSetMode = "v1_4domain",
     ) -> None:
         if regime not in ("normal", "inverted", "sham"):
             raise ValueError(f"Unsupported ConditionalTacitEnv regime: {regime!r}")
+        if domain_set not in ("v1_4domain", "v2_16domain"):
+            raise ValueError(f"Unsupported domain_set: {domain_set!r}")
         self.regime: ConditionalRegime = regime
+        self.domain_set: DomainSetMode = domain_set
+        self._domains = TRAINING_DOMAINS_V2 if domain_set == "v2_16domain" else TRAINING_DOMAINS
         self.base_seed = int(seed)
         self.reward_mode: RewardMode = reward_mode
         self.embedding_model = embedding_model
@@ -292,7 +436,7 @@ class ConditionalTacitEnv(BaseEnv):
         if not self._ctx_bag:
             self._refill_context_bag()
         ctx = self._ctx_bag.pop()
-        dom = self.rng.choice(TRAINING_DOMAINS)
+        dom = self.rng.choice(self._domains)
         tmpl = self.rng.choice(dom["X_templates"] if ctx == "X" else dom["Y_templates"])
         self._current_ctx = ctx
         self._current_domain = str(dom["name"])
