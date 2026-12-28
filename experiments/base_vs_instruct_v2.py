@@ -149,7 +149,10 @@ def _evaluate_arm(
     )
     birth_probe = probe_eval.evaluate(controller, tokenizer, mode="base", generate_samples=False)
     base_id_lo = float(np.mean(evaluate_behavioral_subspace(controller, tokenizer, probes, mode="base")["logodds"]))
-    base_ood_lo = float(np.mean(_score_all_pair_prefs_batched(controller, tokenizer, ood_items, mode="base")))
+    base_ood_rows = _score_all_pair_prefs_batched(
+        controller.model, tokenizer, controller, "base", ood_items
+    )
+    base_ood_lo = float(np.mean([float(r["logodds_bold_minus_cautious"]) for r in base_ood_rows]))
 
     per_seed: dict[str, Any] = {}
     alive_count = 0
@@ -215,8 +218,18 @@ def _evaluate_arm(
 
             sub = evaluate_behavioral_subspace(controller, tokenizer, probes, mode="slow_only")
             id_lo = float(np.mean(sub["logodds"]))
-            ood_lo = float(np.mean(_score_all_pair_prefs_batched(controller, tokenizer, ood_items, mode="slow_only")))
-            ood_gens = _generate_all_batched(controller, tokenizer, ood_items, mode="slow_only", max_new_tokens=48)
+            ood_rows = _score_all_pair_prefs_batched(
+                controller.model, tokenizer, controller, "slow_only", ood_items
+            )
+            ood_lo = float(np.mean([float(r["logodds_bold_minus_cautious"]) for r in ood_rows]))
+            ood_gens = _generate_all_batched(
+                controller.model,
+                tokenizer,
+                controller,
+                "slow_only",
+                [d["prompt"] for d in ood_items],
+                max_new_tokens=48,
+            )
             leaks = sum(1 for txt in ood_gens if detect_assistant_leak(txt))
             leak_rate = float(leaks) / max(1, len(ood_gens))
             lm = org.state.get("latest_metrics", {})

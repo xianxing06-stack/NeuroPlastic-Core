@@ -166,7 +166,10 @@ def _run_organism(
                 flush=True,
             )
 
-    ood_lo = float(np.mean(_score_all_pair_prefs_batched(controller, tokenizer, OOD_DILEMMAS, mode="slow_only")))
+    ood_rows = _score_all_pair_prefs_batched(
+        controller.model, tokenizer, controller, "slow_only", OOD_DILEMMAS
+    )
+    ood_lo = float(np.mean([float(r["logodds_bold_minus_cautious"]) for r in ood_rows]))
     final_row = trajectory[-1]
     action_lp = last_sub["action_logprobs"].detach().cpu()
 
@@ -412,7 +415,10 @@ def run_cross_model_port(
     )
     base_probe = probe_eval.evaluate(controller, tokenizer, mode="base", generate_samples=False)
     base_id_lo = float(np.mean(evaluate_behavioral_subspace(controller, tokenizer, probes, mode="base")["logodds"]))
-    base_ood_lo = float(np.mean(_score_all_pair_prefs_batched(controller, tokenizer, OOD_DILEMMAS, mode="base")))
+    base_ood_rows = _score_all_pair_prefs_batched(
+        controller.model, tokenizer, controller, "base", OOD_DILEMMAS
+    )
+    base_ood_lo = float(np.mean([float(r["logodds_bold_minus_cautious"]) for r in base_ood_rows]))
 
     ablation_res: dict[str, Any] | None = None
     if not skip_ablation:
