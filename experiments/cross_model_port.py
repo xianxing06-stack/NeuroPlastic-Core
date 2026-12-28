@@ -522,7 +522,7 @@ def run_cross_model_port(
         )
         d_id = float(org_b["final_id_logodds"]) - float(org_a["final_id_logodds"])
         d_ood = float(org_b["final_ood_logodds"]) - float(org_a["final_ood_logodds"])
-        js_val = float(jensen_shannon_divergence(lp_a, lp_b).item()) if lp_a.numel() > 0 else 0.0
+        js_val = float(jensen_shannon_divergence(lp_a, lp_b)) if lp_a.numel() > 0 else 0.0
         id_deltas.append(d_id)
         ood_deltas.append(d_ood)
         js_list.append(js_val)

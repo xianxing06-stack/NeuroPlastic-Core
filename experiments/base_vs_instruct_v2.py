@@ -263,7 +263,7 @@ def _evaluate_arm(
 
         d_id = float(twins["twin_B"]["final_id_logodds"]) - float(twins["twin_A"]["final_id_logodds"])
         d_ood = float(twins["twin_B"]["final_ood_logodds"]) - float(twins["twin_A"]["final_ood_logodds"])
-        js_v = float(jensen_shannon_divergence(lps["A"], lps["B"]).item())
+        js_v = float(jensen_shannon_divergence(lps["A"], lps["B"]))
         d_ids.append(d_id)
         d_oods.append(d_ood)
         jss.append(js_v)
