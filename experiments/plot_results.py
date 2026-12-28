@@ -782,6 +782,13 @@ def main() -> None:
         plot_kl_brake_before_after(kl_ba_data, assets_dir / "kl_brake_before_after.png")
         print(f"Generated {assets_dir / 'kl_brake_before_after.png'}")
 
+    ma_path = res_dir / "mechanistic_anatomy_v2.json"
+    if ma_path.exists():
+        from experiments.mechanistic_anatomy import plot_mechanistic_anatomy
+
+        plot_mechanistic_anatomy(ma_path, assets_dir / "mechanistic_anatomy_v2.png")
+        print(f"Generated {assets_dir / 'mechanistic_anatomy_v2.png'}")
+
 
 if __name__ == "__main__":
     main()
