@@ -150,13 +150,13 @@ def _run_organism(
             row = {
                 "cycle": int(sr["sleep_cycle"]),
                 "heartbeat": int(org.state["heartbeat"]),
-                "alive": bool(sr["alive"]),
-                "kl_base_cur": round(float(sr["probe"]["kl_base_cur"]), 4),
-                "entropy": round(float(sr["probe"]["entropy"]), 4),
-                "entropy_ratio": round(float(sr["probe"]["entropy_ratio"]), 4),
-                "val_loss": round(float(sr["probe"]["val_loss"]), 4),
+                "alive": bool(org.is_alive),
+                "kl_base_cur": round(float(sr["kl_base_cur"]), 4),
+                "entropy": round(float(sr["entropy"]), 4),
+                "entropy_ratio": round(float(sr["entropy_ratio"]), 4),
+                "val_loss": round(float(sr["val_loss"]), 4),
                 "id_logodds": round(lo_m, 4),
-                "slow_delta_norm": round(float(sr["sleep"].get("slow_delta_norm", 0.0)), 6),
+                "slow_delta_norm": round(float(sr.get("slow_delta_norm", 0.0)), 6),
             }
             trajectory.append(row)
             print(
