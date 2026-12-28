@@ -636,6 +636,7 @@ class NeuroPlasticOrganism:
                 return ".", True
             return utt, False
         finally:
+            self.controller.clear_router_probs()
             if prev_use_cache is not None:
                 model.config.use_cache = prev_use_cache
             if was_training:
@@ -720,6 +721,7 @@ class NeuroPlasticOrganism:
                         break
         finally:
             self._fast_optimizer.zero_grad(set_to_none=True)
+            self.controller.clear_router_probs()
             self.controller.set_trainable("none")
             if step_succeeded and not nan_detected:
                 self.controller.decay_fast(self.config.fast_decay)

@@ -726,20 +726,25 @@ class SleepConsolidator:
                         if (
                             float(cfg.contrastive_xy_pair_weight) > 0.0
                             and item.context_tag is not None
+                            and str(item.context_tag).strip() != ""
                             and int(_ce_info.get("n_valid_tokens", 0)) > 0
                             and abs(float(item.reward)) > 1e-6
                         ):
+                            tag_norm = str(item.context_tag).strip()
                             cur_sign = 1 if float(item.reward) > 0.0 else -1
-                            opp_key = (str(item.context_tag), -cur_sign)
+                            opp_key = (tag_norm, -cur_sign)
                             # Compute differentiable weighted mean log-prob (-raw_ce) of current utterance
                             cur_lp_val = -float(_ce_info["raw_ce"])
                             if opp_key in last_ctx_lp:
                                 ref_opp_lp = last_ctx_lp[opp_key]
-                                # Differentiable approximation via current reward_ce_loss ratio when r != 0
-                                # Exact differentiable mean NLL on valid tokens:
+                                # Exact differentiable mean NLL on valid tokens (soft-capped on negative sign
+                                # to match compute_reward_ce_loss and prevent unbounded NLL blowup):
                                 c_valid, t_valid = extract_valid_shifted_logits_and_targets(cur_logits, labels)
                                 if t_valid.numel() > 0:
                                     tok_nll = F.cross_entropy(c_valid.float(), t_valid, reduction="none")
+                                    if cur_sign < 0:
+                                        cap = float(cfg.neg_nll_cap)
+                                        tok_nll = cap - F.softplus(cap - tok_nll)
                                     if token_weights is not None:
                                         sw = token_weights[:, 1:][labels[:, 1:].ne(-100)].float().clamp(min=0.0)
                                         if float(sw.sum().item()) > 1e-8:
@@ -752,18 +757,21 @@ class SleepConsolidator:
                                         margin_gap = float(cur_sign) * (cur_lp_t - float(ref_opp_lp))
                                         pair_loss = F.softplus(float(cfg.contrastive_xy_margin) - margin_gap)
                                         sleep_loss = sleep_loss + float(cfg.contrastive_xy_pair_weight) * pair_loss
-                            last_ctx_lp[(str(item.context_tag), cur_sign)] = cur_lp_val
+                            last_ctx_lp[(tag_norm, cur_sign)] = cur_lp_val
 
                         del cur_logits
 
                         if torch.isnan(sleep_loss) or torch.isinf(sleep_loss):
                             nan_detected = True
+                            controller.clear_router_probs()
                             optimizer.zero_grad(set_to_none=True)
                             break
 
                         # Keep backward INSIDE forward_mode("slow_only") so gradient
                         # checkpointing recomputes the exact same slow_only graph.
                         (sleep_loss / float(window_size)).backward()
+                        # Immediately release router tensors created during checkpoint recomputation.
+                        controller.clear_router_probs()
 
                     accum_counter += 1
                     n_items_seen += 1
@@ -818,6 +826,7 @@ class SleepConsolidator:
             cached_prev_anchors.clear()
             cached_base_anchors.clear()
             prepared_batches.clear()
+            controller.clear_router_probs()
             controller.clear_prev_slow()
             controller.set_trainable("none")
             if washout_fast and completed_ok and n_updates > 0:

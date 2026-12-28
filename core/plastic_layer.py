@@ -124,11 +124,13 @@ class PlasticConfig:
 
     def resolve_layer_bounds(self, num_layers: int) -> tuple[int, int]:
         """Resolve inclusive [start, end] layer indices from explicit bounds or relative ratios."""
+        if int(num_layers) < 1:
+            raise ValueError(f"num_layers must be >= 1, got {num_layers!r}")
         if self.target_layer_start_ratio is not None or self.target_layer_end_ratio is not None:
             r_start = 0.35 if self.target_layer_start_ratio is None else float(self.target_layer_start_ratio)
             r_end = 0.90 if self.target_layer_end_ratio is None else float(self.target_layer_end_ratio)
-            if not (0.0 <= r_start <= r_end <= 1.0):
-                raise ValueError(f"Invalid layer ratios: [{r_start}, {r_end}]")
+            if not (0.0 <= r_start < r_end <= 1.0):
+                raise ValueError(f"Invalid layer ratios (require 0.0 <= start < end <= 1.0): [{r_start}, {r_end}]")
             start = max(0, min(num_layers - 1, int(math.floor(r_start * num_layers))))
             end = max(start, min(num_layers - 1, int(math.ceil(r_end * num_layers)) - 1))
             return start, end
@@ -347,7 +349,12 @@ class DualPlasticLinear(nn.Module):
         logits = F.linear(x_fp32, router_w, router_b) / self.slow_router_temp
         gates = F.softmax(logits, dim=-1)  # (..., E)
         if record_stats:
-            self._last_router_probs = gates.reshape(-1, num_e).mean(dim=0)
+            probs = gates.reshape(-1, num_e).mean(dim=0)
+            # Only retain autograd graph when router is actively trainable under grad;
+            # detach during awake/eval passes to prevent dangling VRAM graph leaks.
+            if not (torch.is_grad_enabled() and router_w.requires_grad):
+                probs = probs.detach()
+            self._last_router_probs = probs
         h = F.linear(x_fp32, mat_a)  # (..., slow_rank)
         prefix = h.shape[:-1]
         h_e = h.reshape(*prefix, num_e, r_e)
@@ -597,6 +604,11 @@ class PlasticModelController:
                 if mod.slow_router.bias is not None:
                     params.append(mod.slow_router.bias)
         return params
+
+    def clear_router_probs(self) -> None:
+        """Release cached per-forward router probabilities (prevents checkpoint recompute graph leaks)."""
+        for mod in self.wrapped_modules.values():
+            mod._last_router_probs = None
 
     def collect_router_load_balance_loss(self, clear: bool = True) -> torch.Tensor | None:
         """Compute differentiable load-balance penalty `mean(E * sum(p_e^2) - 1)` across gated modules."""
@@ -975,17 +987,17 @@ def load_base_model_and_tokenizer(
         for cls in candidates:
             try:
                 return cls.from_pretrained(model_name, **kwargs)
-            except (ValueError, KeyError, TypeError) as exc:
+            except (ValueError, KeyError, TypeError, NotImplementedError) as exc:
                 msg = str(exc).lower()
                 if (
                     kwargs.get("attn_implementation") == "sdpa"
-                    and ("attn_implementation" in msg or "scaled_dot_product_attention" in msg)
+                    and ("attn_implementation" in msg or "scaled_dot_product_attention" in msg or "sdpa" in msg)
                 ):
                     retry_kwargs = dict(kwargs)
                     retry_kwargs["attn_implementation"] = "eager"
                     try:
                         return cls.from_pretrained(model_name, **retry_kwargs)
-                    except (ValueError, KeyError, TypeError) as exc2:
+                    except (ValueError, KeyError, TypeError, NotImplementedError) as exc2:
                         last_exc = exc2
                         continue
                 last_exc = exc

@@ -129,6 +129,7 @@ class RewardBaselineTracker:
             "slow_beta": self.slow_beta,
             "shift_threshold": self.shift_threshold,
             "shift_latch_decay": self.shift_latch_decay,
+            "shift_warmup_steps": int(self.shift_warmup_steps),
             "baseline": round(self.baseline, 6),
             "ema_fast": round(self.ema_fast, 6),
             "ema_slow": round(self.ema_slow, 6),
@@ -150,6 +151,8 @@ class RewardBaselineTracker:
             self.shift_threshold = max(0.0, float(data["shift_threshold"]))
         if "shift_latch_decay" in data:
             self.shift_latch_decay = max(0.0, min(1.0, float(data["shift_latch_decay"])))
+        if "shift_warmup_steps" in data:
+            self.shift_warmup_steps = max(1, int(data["shift_warmup_steps"]))
         if "baseline" in data:
             self.baseline = float(data["baseline"])
         if "ema_fast" in data:
@@ -755,6 +758,7 @@ class SalienceReplayBuffer:
         current_heartbeat: int | None = None,
         short_term_age_decay: float | None = None,
         shift_purge_age_cycles: float | None = None,
+        shift_purge_threshold: float = 0.25,
         heartbeats_per_cycle: int = 12,
     ) -> list[ReplayItem]:
         """Sample valence-balanced contrastive pairs `[pos_0, neg_0, ...]` across short + long tiers.
@@ -783,7 +787,7 @@ class SalienceReplayBuffer:
         if (
             shift_purge_age_cycles is not None
             and current_heartbeat is not None
-            and shift >= 0.25
+            and shift >= float(shift_purge_threshold)
         ):
             max_age_hb = float(shift_purge_age_cycles) * max(1.0, float(heartbeats_per_cycle))
             fresh_short = [

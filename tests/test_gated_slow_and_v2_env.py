@@ -238,3 +238,89 @@ def test_v2_reversal_warmup_and_shift_short_term_purge() -> None:
     assert len(selected) >= 4
     assert all(it.heartbeat >= 180 for it in selected)
 
+
+def test_router_probs_cleared_after_sleep_backward_and_awake_detached() -> None:
+    """Verify router probs do not retain autograd graphs after sleep backward or awake forward."""
+    torch.manual_seed(7)
+    model = _DummyCausalLM(num_layers=14, d=16)
+    cfg = PlasticConfig(
+        target_layer_start=10,
+        target_layer_end=11,
+        fast_rank=4,
+        slow_rank=8,
+        slow_num_experts=2,
+    )
+    ctrl = PlasticModelController(model, cfg)
+    ids = torch.randint(0, 64, (1, 8))
+
+    # Awake mode: slow_router has requires_grad=False, so _last_router_probs must be detached.
+    ctrl.set_trainable("awake")
+    with ctrl.forward_mode("active"):
+        _ = model(ids).logits
+    for mod in ctrl.wrapped_modules.values():
+        assert mod._last_router_probs is not None
+        assert mod._last_router_probs.requires_grad is False
+    ctrl.clear_router_probs()
+    assert all(mod._last_router_probs is None for mod in ctrl.wrapped_modules.values())
+
+    # Sleep consolidation must leave all _last_router_probs cleared even after backward.
+    class _MiniTok:
+        pad_token_id = 0
+        eos_token_id = 1
+
+        def encode(self, text: str, add_special_tokens: bool = False):
+            return [2 + (ord(c) % 50) for c in text[:16]]
+
+    items = [
+        ReplayItem(context_text="[event] X", utterance_text="bold", reward=0.6, heartbeat=1, context_tag="X"),
+        ReplayItem(context_text="[event] X", utterance_text="wait", reward=-0.6, heartbeat=2, context_tag="X"),
+        ReplayItem(context_text="[event] blank", utterance_text="   ", reward=0.5, heartbeat=3, context_tag="   "),
+    ]
+    cons = SleepConsolidator(
+        SleepConfig(lr_slow=1e-3, epochs=1, grad_accum_steps=1, kl_topk=16, router_lb_weight=0.05, contrastive_xy_pair_weight=0.15)
+    )
+    rep = cons.consolidate(ctrl, _MiniTok(), items, seed=42)
+    assert rep["nan_detected"] is False
+    assert all(mod._last_router_probs is None for mod in ctrl.wrapped_modules.values())
+
+
+def test_weight_space_interpolation_rejects_multi_expert() -> None:
+    """Exact rank-2r concatenation must raise NotImplementedError on E>1 without mutating modules."""
+    from experiments.mechanistic_anatomy import temporary_weight_space_interpolation
+
+    model = _DummyCausalLM(num_layers=14, d=16)
+    cfg = PlasticConfig(target_layer_start=10, target_layer_end=10, fast_rank=4, slow_rank=8, slow_num_experts=2)
+    ctrl = PlasticModelController(model, cfg)
+    factors = {
+        k: {"A": mod.slow_A.detach().clone(), "B": mod.slow_B.detach().clone()}
+        for k, mod in ctrl.wrapped_modules.items()
+    }
+    orig_shapes = {k: (tuple(mod.slow_A.shape), tuple(mod.slow_B.shape)) for k, mod in ctrl.wrapped_modules.items()}
+    with pytest.raises(NotImplementedError):
+        with temporary_weight_space_interpolation(ctrl, factors, factors, lam=0.5):
+            pass
+    for k, mod in ctrl.wrapped_modules.items():
+        assert (tuple(mod.slow_A.shape), tuple(mod.slow_B.shape)) == orig_shapes[k]
+
+
+def test_reward_baseline_tracker_persists_shift_warmup_steps() -> None:
+    from core.neuromod import RewardBaselineTracker
+
+    tr = RewardBaselineTracker(shift_threshold=0.45, shift_warmup_steps=36)
+    tr.compute_advantage(0.5)
+    state = tr.to_dict()
+    assert state["shift_warmup_steps"] == 36
+
+    restored = RewardBaselineTracker()
+    restored.load_dict(state)
+    assert restored.shift_warmup_steps == 36
+
+
+def test_resolve_layer_bounds_rejects_degenerate_ratios() -> None:
+    cfg = PlasticConfig(target_layer_start_ratio=0.5, target_layer_end_ratio=0.5)
+    with pytest.raises(ValueError):
+        cfg.resolve_layer_bounds(28)
+    with pytest.raises(ValueError):
+        PlasticConfig().resolve_layer_bounds(0)
+
+

@@ -508,6 +508,14 @@ def temporary_weight_space_interpolation(
         and len(controller.wrapped_modules) == 1
     ):
         factors_b = {next(iter(controller.wrapped_modules)): factors_b}
+    for key, mod in controller.wrapped_modules.items():
+        if key in factors_a and key in factors_b and (
+            getattr(mod, "slow_router", None) is not None or int(getattr(mod, "slow_num_experts", 1)) > 1
+        ):
+            raise NotImplementedError(
+                f"Exact rank-2r weight-space interpolation only supports single-expert Slow "
+                f"(slow_num_experts == 1), but module {key!r} has slow_num_experts={getattr(mod, 'slow_num_experts', 1)}."
+            )
     saved: list[tuple[str, nn.Parameter, nn.Parameter]] = []
     try:
         controller.clear_inference_cache()
