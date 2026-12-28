@@ -976,6 +976,18 @@ def load_base_model_and_tokenizer(
             try:
                 return cls.from_pretrained(model_name, **kwargs)
             except (ValueError, KeyError, TypeError) as exc:
+                msg = str(exc).lower()
+                if (
+                    kwargs.get("attn_implementation") == "sdpa"
+                    and ("attn_implementation" in msg or "scaled_dot_product_attention" in msg)
+                ):
+                    retry_kwargs = dict(kwargs)
+                    retry_kwargs["attn_implementation"] = "eager"
+                    try:
+                        return cls.from_pretrained(model_name, **retry_kwargs)
+                    except (ValueError, KeyError, TypeError) as exc2:
+                        last_exc = exc2
+                        continue
                 last_exc = exc
                 continue
         assert last_exc is not None
