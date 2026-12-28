@@ -92,6 +92,11 @@ class OrganismConfig:
     leading_format_kl_boost: float = 2.5
     aging_window_cycles: int = 5
     aging_min_delta_norm: float = 1e-4
+    # v2.0 optional reversal-agility controls (defaults preserve v1.0 bit-for-bit):
+    shift_threshold: float = 0.35
+    shift_warmup_steps: int = 12
+    short_term_age_decay: float | None = None
+    shift_purge_age_cycles: float | None = None
     # When True, persists a crash-safe copy-on-write Fast sidecar (`fast_state_hb{hb}.pt`)
     # plus `state.json` on every awake heartbeat. When False, defers ALL checkpoint writes
     # (`plastic_weights.pt` + `state.json`) to birth, sleep boundaries, and death so ultra-long
@@ -253,7 +258,11 @@ class NeuroPlasticOrganism:
             salience_threshold=config.replay_salience_threshold,
             seed=config.seed,
         )
-        self.reward_baseline = RewardBaselineTracker(ema_beta=config.advantage_ema_beta)
+        self.reward_baseline = RewardBaselineTracker(
+            ema_beta=config.advantage_ema_beta,
+            shift_threshold=config.shift_threshold,
+            shift_warmup_steps=config.shift_warmup_steps,
+        )
         self.stream_turns: deque[tuple[str, str]] = deque(maxlen=config.max_context_turns)
         self._cycle_replay_added: int = 0
         self._cycle_candidates: list[ReplayItem] = []
@@ -909,6 +918,9 @@ class NeuroPlasticOrganism:
             contrastive_pairs=bool(self.config.neuromod_enabled),
             regime_shift_score=shift_score,
             current_heartbeat=cur_hb,
+            short_term_age_decay=self.config.short_term_age_decay,
+            shift_purge_age_cycles=self.config.shift_purge_age_cycles,
+            heartbeats_per_cycle=self.config.sleep_interval,
         )
         prev_kl_base = float(self.state.get("latest_metrics", {}).get("kl_base_cur", 0.0))
         prev_aging = bool(self.state.get("aging_warning", False))

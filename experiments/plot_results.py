@@ -765,6 +765,11 @@ def main() -> None:
         plot_reversal_learning(rev_path, assets_dir / "reversal_learning.png")
         print(f"Generated {assets_dir / 'reversal_learning.png'}")
 
+    rev_v2_path = res_dir / "reversal_learning_v2.json"
+    if rev_v2_path.exists():
+        plot_reversal_learning(rev_v2_path, assets_dir / "reversal_learning_v2.png")
+        print(f"Generated {assets_dir / 'reversal_learning_v2.png'}")
+
     from experiments.conditional_tacit_eval import plot_conditional_tacit
 
     for prefix in ("conditional_tacit_phase4a", "conditional_tacit_phase4b", "conditional_tacit_phase4c"):
@@ -806,6 +811,26 @@ def main() -> None:
             assets_dir / "conditional_tacit_v2.png",
         )
         print(f"Generated {assets_dir / 'conditional_tacit_v2.png'}")
+
+    bvi_v2 = res_dir / "base_vs_instruct_v2.json"
+    if bvi_v2.exists():
+        from experiments.base_vs_instruct_v2 import plot_base_vs_instruct_v2
+
+        plot_base_vs_instruct_v2(
+            json.loads(bvi_v2.read_text(encoding="utf-8")),
+            assets_dir / "base_vs_instruct_v2.png",
+        )
+        print(f"Generated {assets_dir / 'base_vs_instruct_v2.png'}")
+
+    for cmp_path in sorted(res_dir.glob("cross_model_port_*.json")):
+        from experiments.cross_model_port import plot_cross_model_port
+
+        out_name = cmp_path.with_suffix(".png").name
+        plot_cross_model_port(
+            json.loads(cmp_path.read_text(encoding="utf-8")),
+            assets_dir / out_name,
+        )
+        print(f"Generated {assets_dir / out_name}")
 
 
 if __name__ == "__main__":

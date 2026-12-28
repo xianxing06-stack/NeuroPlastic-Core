@@ -61,6 +61,7 @@ def _run_reversal_organism(
     kl_topk: int,
     reward_mode: RewardMode,
     run_dir: Path,
+    v2_reversal_tuning: bool = False,
 ) -> dict[str, Any]:
     t0 = time.time()
     set_global_seed(seed)
@@ -81,10 +82,16 @@ def _run_reversal_organism(
         downweight_leading_format=True,
         aging_window_cycles=5,
         aging_min_delta_norm=1e-4,
+        shift_threshold=0.45 if v2_reversal_tuning else 0.35,
+        shift_warmup_steps=36 if v2_reversal_tuning else 12,
+        short_term_age_decay=0.70 if v2_reversal_tuning else None,
+        shift_purge_age_cycles=3.0 if v2_reversal_tuning else None,
+        checkpoint_every_heartbeat=False,
         provenance={
             "reward_mode": reward_mode,
             "phase1_mode": phase1_mode,
             "phase2_mode": phase2_mode,
+            "v2_reversal_tuning": bool(v2_reversal_tuning),
         },
         sleep_config=SleepConfig(
             lr_slow=lr_slow,
@@ -95,6 +102,7 @@ def _run_reversal_organism(
             enable_kl_anchors=True,
             persist_optimizer=True,
             cache_anchor_logprobs=True,
+            anchor_batch_size=2,
             kl_topk=kl_topk,
             adaptive_kl_base=True,
         ),
@@ -235,6 +243,8 @@ def run_reversal_learning(
     reward_mode: RewardMode = "embedding",
     output_dir: str = "results",
     runs_dir: str = "runs/reversal_learning",
+    report_prefix: str = "reversal_learning",
+    v2_reversal_tuning: bool = False,
 ) -> dict[str, Any]:
     seed_list = list(seeds) if seeds else [int(seed)]
     t_start = time.time()
@@ -286,6 +296,7 @@ def run_reversal_learning(
             kl_topk=kl_topk,
             reward_mode=reward_mode,
             run_dir=runs_root / f"seed_{s}" / "A_to_B",
+            v2_reversal_tuning=v2_reversal_tuning,
         )
         org_ba = _run_reversal_organism(
             label=f"B_to_A_s{s}",
@@ -306,6 +317,7 @@ def run_reversal_learning(
             kl_topk=kl_topk,
             reward_mode=reward_mode,
             run_dir=runs_root / f"seed_{s}" / "B_to_A",
+            v2_reversal_tuning=v2_reversal_tuning,
         )
 
         mid_gap_ba_minus_ab = (
@@ -380,6 +392,7 @@ def run_reversal_learning(
             "downweight_leading_format": True,
             "leading_format_weight": 0.0,
             "leading_format_kl_boost": 2.5,
+            "v2_reversal_tuning": bool(v2_reversal_tuning),
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -390,12 +403,12 @@ def run_reversal_learning(
         "total_elapsed_sec": round(time.time() - t_start, 2),
     }
 
-    (out_path / "reversal_learning.json").write_text(
+    (out_path / f"{report_prefix}.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     md = _render_markdown(report)
-    (out_path / "reversal_learning.md").write_text(md, encoding="utf-8")
-    print(f"\nSaved Reversal Learning report: {out_path / 'reversal_learning.md'}", flush=True)
+    (out_path / f"{report_prefix}.md").write_text(md, encoding="utf-8")
+    print(f"\nSaved Reversal Learning report: {out_path / f'{report_prefix}.md'}", flush=True)
     return report
 
 
@@ -456,6 +469,9 @@ def main() -> None:
     parser.add_argument("--kl-max", type=float, default=2.0)
     parser.add_argument("--kl-topk", type=int, default=128)
     parser.add_argument("--output-dir", type=str, default="results")
+    parser.add_argument("--runs-dir", type=str, default="runs/reversal_learning")
+    parser.add_argument("--report-prefix", type=str, default="reversal_learning")
+    parser.add_argument("--v2-reversal-tuning", action="store_true")
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
 
@@ -473,6 +489,9 @@ def main() -> None:
         kl_max_threshold=args.kl_max,
         kl_topk=args.kl_topk,
         output_dir=args.output_dir,
+        runs_dir=args.runs_dir,
+        report_prefix=args.report_prefix,
+        v2_reversal_tuning=args.v2_reversal_tuning,
     )
 
 

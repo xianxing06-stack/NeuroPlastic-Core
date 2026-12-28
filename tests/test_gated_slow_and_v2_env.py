@@ -206,3 +206,35 @@ def test_sleep_contrastive_xy_and_router_lb_no_nan() -> None:
     assert rep["nan_detected"] is False
     assert rep["steps"] >= 1
     assert rep["slow_delta_norm"] > 0.0
+
+
+def test_v2_reversal_warmup_and_shift_short_term_purge() -> None:
+    from core.neuromod import RewardBaselineTracker, SalienceReplayBuffer
+
+    tr = RewardBaselineTracker(shift_threshold=0.45, shift_warmup_steps=36)
+    for _ in range(30):
+        tr.compute_advantage(0.8)
+    assert tr.regime_shift_score == 0.0  # suppressed during warmup
+    for _ in range(20):
+        tr.compute_advantage(-0.8)
+    assert tr.regime_shift_score > 0.30
+
+    buf = SalienceReplayBuffer(max_size=100, salience_threshold=0.1, seed=42)
+    # Old Phase 1 items at hb=10..20
+    for hb in range(10, 20):
+        buf.add(ReplayItem(context_text="old_ctx", utterance_text="old_utt", reward=0.9 if hb % 2 == 0 else -0.9, heartbeat=hb))
+    # Fresh Phase 2 items at hb=180..186
+    for hb in range(180, 186):
+        buf.add(ReplayItem(context_text="new_ctx", utterance_text="new_utt", reward=0.7 if hb % 2 == 0 else -0.7, heartbeat=hb))
+
+    selected = buf.sample_for_sleep(
+        max_items=6,
+        regime_shift_score=0.6,
+        current_heartbeat=188,
+        short_term_age_decay=0.70,
+        shift_purge_age_cycles=3.0,
+        heartbeats_per_cycle=12,
+    )
+    assert len(selected) >= 4
+    assert all(it.heartbeat >= 180 for it in selected)
+
