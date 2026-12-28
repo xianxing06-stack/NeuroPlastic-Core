@@ -220,6 +220,10 @@ class SleepConfig:
     leading_format_weight: float = 0.0
     leading_format_kl_boost: float = 2.5
     contrastive_pair_shuffle: bool = True
+    # v2.0 backward-compatible extensions (0.0 disables for exact v1.0 behavior):
+    contrastive_xy_pair_weight: float = 0.0
+    contrastive_xy_margin: float = 0.25
+    router_lb_weight: float = 0.0
 
 
 class SleepConsolidator:
@@ -582,6 +586,8 @@ class SleepConsolidator:
             model.train()
             optimizer.zero_grad(set_to_none=True)
             accum_counter = 0
+            # Track most recent opposite-valence mean log-prob per context_tag for v2.0 contrastive margin
+            last_ctx_lp: dict[tuple[str, int], float] = {}
 
             for _epoch in range(cfg.epochs):
                 epoch_order = self._build_epoch_order(
@@ -707,6 +713,46 @@ class SleepConsolidator:
                             kl_prev = torch.tensor(0.0, device=device)
                             kl_base = torch.tensor(0.0, device=device)
                             sleep_loss = reward_ce_loss
+
+                        # v2.0 optional router load-balance penalty (only active when slow_num_experts > 1).
+                        if float(cfg.router_lb_weight) > 0.0:
+                            lb_loss = controller.collect_router_load_balance_loss(clear=True)
+                            if lb_loss is not None:
+                                sleep_loss = sleep_loss + float(cfg.router_lb_weight) * lb_loss
+                        else:
+                            controller.collect_router_load_balance_loss(clear=True)
+
+                        # v2.0 optional same-context contrastive valence margin loss (zero extra VRAM).
+                        if (
+                            float(cfg.contrastive_xy_pair_weight) > 0.0
+                            and item.context_tag is not None
+                            and int(_ce_info.get("n_valid_tokens", 0)) > 0
+                            and abs(float(item.reward)) > 1e-6
+                        ):
+                            cur_sign = 1 if float(item.reward) > 0.0 else -1
+                            opp_key = (str(item.context_tag), -cur_sign)
+                            # Compute differentiable weighted mean log-prob (-raw_ce) of current utterance
+                            cur_lp_val = -float(_ce_info["raw_ce"])
+                            if opp_key in last_ctx_lp:
+                                ref_opp_lp = last_ctx_lp[opp_key]
+                                # Differentiable approximation via current reward_ce_loss ratio when r != 0
+                                # Exact differentiable mean NLL on valid tokens:
+                                c_valid, t_valid = extract_valid_shifted_logits_and_targets(cur_logits, labels)
+                                if t_valid.numel() > 0:
+                                    tok_nll = F.cross_entropy(c_valid.float(), t_valid, reduction="none")
+                                    if token_weights is not None:
+                                        sw = token_weights[:, 1:][labels[:, 1:].ne(-100)].float().clamp(min=0.0)
+                                        if float(sw.sum().item()) > 1e-8:
+                                            cur_lp_t = -(tok_nll * (sw / sw.sum())).sum()
+                                        else:
+                                            cur_lp_t = None
+                                    else:
+                                        cur_lp_t = -tok_nll.mean()
+                                    if cur_lp_t is not None:
+                                        margin_gap = float(cur_sign) * (cur_lp_t - float(ref_opp_lp))
+                                        pair_loss = F.softplus(float(cfg.contrastive_xy_margin) - margin_gap)
+                                        sleep_loss = sleep_loss + float(cfg.contrastive_xy_pair_weight) * pair_loss
+                            last_ctx_lp[(str(item.context_tag), cur_sign)] = cur_lp_val
 
                         del cur_logits
 

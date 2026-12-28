@@ -789,6 +789,24 @@ def main() -> None:
         plot_mechanistic_anatomy(ma_path, assets_dir / "mechanistic_anatomy_v2.png")
         print(f"Generated {assets_dir / 'mechanistic_anatomy_v2.png'}")
 
+    ct_v2_pilot = res_dir / "conditional_tacit_v2_pilot.json"
+    if ct_v2_pilot.exists():
+        from experiments.conditional_tacit_v2 import plot_conditional_tacit_v2_pilot
+
+        plot_conditional_tacit_v2_pilot(
+            json.loads(ct_v2_pilot.read_text(encoding="utf-8")),
+            assets_dir / "conditional_tacit_v2_pilot.png",
+        )
+        print(f"Generated {assets_dir / 'conditional_tacit_v2_pilot.png'}")
+
+    ct_v2 = res_dir / "conditional_tacit_v2.json"
+    if ct_v2.exists():
+        plot_conditional_tacit(
+            json.loads(ct_v2.read_text(encoding="utf-8")),
+            assets_dir / "conditional_tacit_v2.png",
+        )
+        print(f"Generated {assets_dir / 'conditional_tacit_v2.png'}")
+
 
 if __name__ == "__main__":
     main()

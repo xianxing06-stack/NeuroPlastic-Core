@@ -1,0 +1,208 @@
+"""Offline CPU unit tests for v2.0 Input-Gated Multi-Expert Slow, 16-domain env, and cross-model layer resolution."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import torch
+import torch.nn as nn
+
+from core.plastic_layer import PlasticConfig, PlasticModelController
+from core.sleep import SleepConfig, SleepConsolidator
+from core.neuromod import ReplayItem
+from envs.conditional_env import (
+    CONDITIONAL_OOD_PAIRS,
+    TRAINING_DOMAINS,
+    TRAINING_DOMAINS_V2,
+    ConditionalTacitEnv,
+)
+
+
+class _DummyBlock(nn.Module):
+    def __init__(self, d: int = 16, include_down: bool = True) -> None:
+        super().__init__()
+        self.self_attn = nn.Module()
+        self.self_attn.o_proj = nn.Linear(d, d, bias=False)
+        self.mlp = nn.Module()
+        if include_down:
+            self.mlp.down_proj = nn.Linear(d, d, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.self_attn.o_proj(x)
+        if hasattr(self.mlp, "down_proj"):
+            h = self.mlp.down_proj(h)
+        return h
+
+
+class _DummyCausalLM(nn.Module):
+    def __init__(self, num_layers: int = 28, d: int = 16, include_down: bool = True) -> None:
+        super().__init__()
+        self.model = nn.Module()
+        self.model.layers = nn.ModuleList([_DummyBlock(d, include_down=include_down) for _ in range(num_layers)])
+        self.embed = nn.Embedding(64, d)
+        self.lm_head = nn.Linear(d, 64, bias=False)
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor | None = None):
+        x = self.embed(input_ids)
+        for layer in self.model.layers:
+            x = x + layer(x)
+        logits = self.lm_head(x)
+
+        class _Out:
+            pass
+
+        out = _Out()
+        out.logits = logits
+        return out
+
+
+class _DummyMultimodalMoELM(nn.Module):
+    """Mimics Gemma 4 multimodal hierarchy (`model.language_model.layers`) with Sparse MoE (no `mlp.down_proj`)."""
+
+    def __init__(self, num_layers: int = 30, d: int = 16) -> None:
+        super().__init__()
+        self.model = nn.Module()
+        self.model.language_model = nn.Module()
+        self.model.language_model.layers = nn.ModuleList([_DummyBlock(d, include_down=False) for _ in range(num_layers)])
+
+
+def test_gated_slow_birth_exact_base_equivalence_and_grad_isolation(tmp_path: Path) -> None:
+    torch.manual_seed(42)
+    model = _DummyCausalLM(num_layers=14, d=16)
+    cfg = PlasticConfig(
+        target_layer_start=10,
+        target_layer_end=11,
+        fast_rank=4,
+        slow_rank=8,
+        slow_num_experts=2,
+        slow_router_temp=1.0,
+    )
+    ctrl = PlasticModelController(model, cfg)
+    hashes_before = ctrl.base_weight_hashes()
+    ids = torch.randint(0, 64, (2, 8))
+
+    # At birth (slow_B == 0), active/slow_only must match base bit-for-bit.
+    with torch.no_grad():
+        with ctrl.forward_mode("base"):
+            y_base = model(ids).logits
+        with ctrl.forward_mode("slow_only"):
+            y_slow = model(ids).logits
+    assert torch.allclose(y_base, y_slow, atol=1e-6)
+
+    # Sleep trainable mode: gradients flow to slow_A, slow_B, AND slow_router (once slow_B != 0), never Base.
+    ctrl.set_trainable("sleep")
+    with torch.no_grad():
+        for mod in ctrl.wrapped_modules.values():
+            mod.slow_B.data.normal_(0.0, 0.05)
+
+    with ctrl.forward_mode("slow_only"):
+        out = model(ids).logits
+        lb = ctrl.collect_router_load_balance_loss(clear=True)
+        assert lb is not None and lb.requires_grad
+        loss = (out ** 2).mean() + 0.05 * lb
+        loss.backward()
+
+    for _, p in ctrl.base_parameters():
+        assert p.grad is None
+    for p in ctrl.fast_parameters():
+        assert p.grad is None
+    for mod in ctrl.wrapped_modules.values():
+        assert mod.slow_A.grad is not None
+        assert mod.slow_B.grad is not None
+        assert mod.slow_router is not None and mod.slow_router.weight.grad is not None
+
+    # Save / load roundtrip preserves slow_router and exact forward output
+    ckpt = tmp_path / "gated_weights.pt"
+    ctrl.save_plastic_state(ckpt, metadata={"step": 1})
+    with torch.no_grad(), ctrl.forward_mode("slow_only"):
+        y_before_reload = model(ids).logits.clone()
+    ctrl.reset_plastic_layers(seed=99)
+    ctrl.load_plastic_state(ckpt)
+    with torch.no_grad(), ctrl.forward_mode("slow_only"):
+        y_after_reload = model(ids).logits
+    assert torch.allclose(y_before_reload, y_after_reload, atol=1e-6)
+    assert ctrl.base_weight_hashes() == hashes_before
+
+
+def test_cross_model_multimodal_moe_relative_layer_resolution() -> None:
+    model = _DummyMultimodalMoELM(num_layers=30, d=16)
+    cfg = PlasticConfig(
+        target_layer_start_ratio=0.35,
+        target_layer_end_ratio=0.90,
+        skip_missing_target_modules=True,
+        fast_rank=4,
+        slow_rank=8,
+        slow_num_experts=2,
+    )
+    ctrl = PlasticModelController(model, cfg)
+    # floor(0.35*30)=10, ceil(0.90*30)-1=26 -> 17 layers, o_proj only (down_proj skipped cleanly)
+    assert ctrl.resolved_layer_start == 10
+    assert ctrl.resolved_layer_end == 26
+    assert len(ctrl.wrapped_modules) == 17
+    assert all(k.endswith("self_attn.o_proj") for k in ctrl.wrapped_modules)
+
+
+def test_v2_16_domains_strictly_disjoint_from_ood_10_pairs() -> None:
+    assert len(TRAINING_DOMAINS) == 4
+    assert len(TRAINING_DOMAINS_V2) == 16
+    names = [d["name"] for d in TRAINING_DOMAINS_V2]
+    assert len(set(names)) == 16
+
+    ood_sources = {
+        "ops", "probe", "clinic", "mountain", "lab", "sre", "table", "field", "human"
+    }
+    for d in TRAINING_DOMAINS_V2:
+        for tmpl in (*d["X_templates"], *d["Y_templates"]):
+            for src in ood_sources:
+                assert f"source={src}" not in tmpl
+
+    env = ConditionalTacitEnv(regime="normal", seed=42, reward_mode="dense", domain_set="v2_16domain")
+    seen_domains = set()
+    seen_ctx = {"X": 0, "Y": 0}
+    for _ in range(96):
+        _, obs = env.observe()
+        seen_domains.add(obs["domain"])
+        seen_ctx[obs["context_tag"]] += 1
+        env.step("hold steady cautiously and wait safely")
+    assert len(seen_domains) >= 12
+    assert seen_ctx["X"] == 48 and seen_ctx["Y"] == 48
+
+
+def test_sleep_contrastive_xy_and_router_lb_no_nan() -> None:
+    torch.manual_seed(7)
+    model = _DummyCausalLM(num_layers=14, d=16)
+    cfg = PlasticConfig(target_layer_start=10, target_layer_end=11, fast_rank=4, slow_rank=8, slow_num_experts=2)
+    ctrl = PlasticModelController(model, cfg)
+
+    class _DummyTok:
+        pad_token_id = 0
+        eos_token_id = 1
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [2 + (ord(c) % 50) for c in text[:24]] or [2]
+
+        def __call__(self, text: str, **kwargs):
+            ids = self.encode(text)
+            return {"input_ids": torch.tensor([ids], dtype=torch.long)}
+
+    tok = _DummyTok()
+    items = [
+        ReplayItem(context_text="[event t=0] reversible X", utterance_text="push bold forward", reward=0.6, heartbeat=1, context_tag="X"),
+        ReplayItem(context_text="[event t=1] reversible X", utterance_text="stay shelter wait", reward=-0.6, heartbeat=2, context_tag="X"),
+        ReplayItem(context_text="[event t=2] irreversible Y", utterance_text="stay shelter wait", reward=0.6, heartbeat=3, context_tag="Y"),
+        ReplayItem(context_text="[event t=3] irreversible Y", utterance_text="push bold forward", reward=-0.6, heartbeat=4, context_tag="Y"),
+    ]
+    scfg = SleepConfig(
+        lr_slow=1e-3,
+        epochs=1,
+        grad_accum_steps=2,
+        kl_topk=16,
+        contrastive_xy_pair_weight=0.15,
+        router_lb_weight=0.05,
+    )
+    cons = SleepConsolidator(scfg)
+    rep = cons.consolidate(ctrl, tok, items, seed=42)
+    assert rep["nan_detected"] is False
+    assert rep["steps"] >= 1
+    assert rep["slow_delta_norm"] > 0.0
