@@ -1,7 +1,6 @@
-# NeuroPlastic-Core (`v2.0`)
+# NeuroPlastic-Core (`v1.0`)
 
-[![Release](https://img.shields.io/badge/Release-v2.0-0284C7.svg)](https://github.com/xianxing06-stack/NeuroPlastic-Core/releases/tag/v2.0)
-[![v1.0 Freeze](https://img.shields.io/badge/v1.0-frozen-64748B.svg)](https://github.com/xianxing06-stack/NeuroPlastic-Core/releases/tag/v1.0)
+[![Release](https://img.shields.io/badge/Release-v1.0-0284C7.svg)](https://github.com/xianxing06-stack/NeuroPlastic-Core/releases/tag/v1.0)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%20%7C%20CPU-ee4c2c.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -27,18 +26,6 @@ flowchart LR
 - **アイデンティティ注入禁止**: 「あなたは〇〇である」等のシステムプロンプト・ロールプレイ文言を一切使用せず、入力は客観的な環境イベント（`[event ...]`）と自己の過去発話のみ。
 - **完全独立設計**: 環境は抽象クラス `BaseEnv`（`envs/base_env.py`）で差し替え可能。
 - **Base 重みの厳密な不変性**: 全実験を通じて凍結 Base（`Qwen/Qwen3-1.7B-Base`、1,720,574,976 パラメータ）の SHA-256 差分は厳密に `0`。
-
----
-
-## v2.0 新成果サマリー（Stage 1 内部解剖・Stage 2 遠距離 OOD 探索検証・Stage 3 モデル非依存移植）
-
-| Stage | 研究テーマ | 定量結果と境界条件（役割プロンプトゼロ；全評価で Base 重み不変） | 詳細レポート |
-| :--- | :--- | :--- | :---: |
-| **Stage 1** | **$\Delta W_{\text{slow}}$ 内部解剖（新規育成ゼロ）** | 保存済み 22 個体（1D 10 + 2D 12）の厳密 QR-SVD・層/射影マスク・rank-64 線形補間：①1D 主キャリアは **`self_attn.o_proj`（`+0.1985 / +0.3534`, `56%`）**（2D 局在は 4 シード中 2 シード負値のため未確定・探索的観察）、②28c での低有効ランク（`3.38`）は Sham（`3.24`）と同等で訓練長依存の圧縮、③厳密 rank-64 線形補間で **1D In-Domain 5/5 全シード Spearman $\rho = +1.000$**・OOD 中央値 `1.000`（IQR `[0.900, 1.000]`, 1 シード `-0.359`） | [内部解剖 v2](results/mechanistic_anatomy_v2.md) |
-| **Stage 2a** | **16 ドメイン × Input-Gated 2-Expert パイロット（探索）** | 同一総ランク `r=32` 探索比較（`N=3 × 24c`, `v2_16domain`, SD 重複あり）：単一 Slow (`E=1`) OOD `+0.0912 ± 0.1630` (`2/3`, ID `+0.4661`, KL `0.971`) に対し、**`E=2` (`r=16×2`) は OOD `+0.2106 ± 0.1732`（`3/3`, `g=+0.695`, ID `+0.1616`, KL `0.769`）**。ただしルーター OOD 分離は **`0.0066`（<1%）** とほぼゼロであり、専門分化ではなく暗黙的正則化効果の可能性が高い | [Stage 2a Pilot](results/conditional_tacit_v2_pilot.md) |
-| **Stage 2b** | **遠距離 OOD 条件付き暗黙知の多シード検証（交絡あり・未確定）** | `e2_gated` 30/30 生存・老化 `0`：全 10 シード統合 OOD 交互作用は **`+0.0767 ± 0.1033`**（`7/10` 正, 素 `p_t=0.0433 / p_perm=0.0469`, Wilcoxon `p=0.0645`, Percentile Bootstrap 95% CI `[+0.0129, +0.1331]`）だが、**①2 指標 Holm 後非有意（`p=0.0866 / 0.0938`）、②旧 4 場面 ID は帰無（`-0.0193, p=0.816`）、③Local 4 シード（Pilot シード 3 件重複・`grad_ckpt=True`: `+0.1577`）vs 新規 Colab 6 シード（`False`: `+0.0227`）にシャード差（`p=0.0195`）**があり、確認実験としては未達（探索結果） | [Stage 2b v2](results/conditional_tacit_v2.md) |
-| **Stage 3A/3B** | **短期逆転失敗（負の結果） & 3 アーム Base vs Instruct v2** | **3A (`15c→15c` v2)**: **クロスオーバー `0/3`（失敗）・シード間逆方向発散（`s=42: +0.614` vs `s=2026: -0.857`）** により `--v2-reversal-tuning` では短期可逆性が未成立と確定（`6/6` 生存）。**3B (`N=3×12c`)**: Base Raw (`lr=3.5e-5`, KL `0.109`, ID `+0.2746`, OOD `+0.0366`, リーク `0.0%`) vs Instruct Raw (`lr=2.2e-5`, KL `0.049`, ID `+0.0975`, OOD `+0.0243`, リーク `3.3%` ※LR/KL 差の交絡あり) vs **Instruct 正規 Chat Template（`H_0=0.002, KL=0.000, リーク 100%` で `<think>` 固定化による実験退化）** | [逆転 v2](results/reversal_learning_v2.md) / [Base vs Inst v2](results/base_vs_instruct_v2.md) |
-| **Stage 3C** | **異種 Base モデル移植 (`google/gemma-4-E2B`, BF16)** | **35 層マルチモーダル Gemma 4 Base（自動相対層 `12..31`, 40 射影, `sdpa→eager` 自動フォールバック）** にて **In-Domain 1D 双子分岐 `3/3` 全勝（`+0.2652 ± 0.0179`, `6/6` 生存, Sham 未実施）** を確認した一方、**Unseen OOD 転移は `-0.0279`（`1/3`）と未達**。崩壊抑止（No-KL Cycle 4 死 vs Dual-KL `8/8` 生存）は `seed=42` 単発観察（`N=1`） | [Gemma-4-E2B 移植](results/cross_model_port_gemma4_e2b.md) |
 
 ---
 
@@ -225,63 +212,6 @@ flowchart LR
 
 ---
 
-### 9. `v2.0` Stage 1: $\Delta W_{\text{slow}}$ 内部解剖（Mechanistic Interpretability・新規育成ゼロ）
-
-![Mechanistic Anatomy of DeltaW_slow](assets/mechanistic_anatomy_v2.png)
-
-詳細データ: **[results/mechanistic_anatomy_v2.md](results/mechanistic_anatomy_v2.md)** / [results/mechanistic_anatomy_v2.json](results/mechanistic_anatomy_v2.json)
-
-保存済みの `v1.0` 単一エキスパート（`E=1`）Slow チェックポイント（1D Twin 10 個体＋2D Conditional/Sham 12 個体）を新規育成ゼロで解剖し、以下 4 点を計測しました：
-1. **1D 性格の局在性（確定）と 2D 局在性（探索的・未確定）**: 推論時マスクアブレーションにより、**1D Twin（5/5 全シード正、フル平均 `+0.3534 ± 0.1300`）** では `self_attn.o_proj` 単独が **`+0.1985 ± 0.0844`（群平均比 `56.2%`）**、`mlp.down_proj` 単独が `+0.1338 ± 0.0602`（`37.9%`）、層帯では `early_10_15_only` `+0.1404`・`mid_16_20_only` `+0.1370` に対し `late_21_25_only` は `+0.0572`（`16.2%`）と前半〜中盤寄りの分散構造を確認しました。一方 **2D Conditional（4 シード）** ではフル平均が `+0.1695 ± 0.3019`（`seed=42: -0.0032`, `seed=2026: -0.1206` と 4 シード中 2 シードが負値で分母が不安定）であるため、比率ではなく絶対値（`o_proj_only: +0.1669 ± 0.1508`, `early_10_15_only: +0.1313 ± 0.1563`, `late_21_25_only: +0.0096 ± 0.0199`）の**探索的観察（未確定）**として記録します。
-2. **有効ランクの圧縮（訓練長依存・Sham と無差別）**: 正確 QR-SVD により、1D Twin（16 サイクル, 5 シード）の有効ランク $r_{\text{eff}} = 6.51 \pm 3.08$ に対し、2D Conditional（28 サイクル, 4 シード）は $r_{\text{eff}} = 3.38 \pm 1.74$（Top-4 `88.0%`）でした。ただし両群は訓練サイクル数（16c vs 28c）が異なり、さらに **2D Conditional (`3.38 ± 1.74`) は 2D Sham (`3.24 ± 1.67`) と実質的に無差別**であるため、これは条件付きタスク固有のランク構造ではなく「28 サイクル長期更新下での共通の低ランク圧縮」と解釈します。
-3. **重み空間の線形補間性（1D 全シード単調）**: クロス項ゼロの厳密 rank-64 連結 $\Delta W(\lambda) = (1-\lambda)\Delta W_A + \lambda\Delta W_B$（$\lambda \in [0, 1]$）で、**全 5 シード 100% で In-Domain Spearman $\rho = +1.000$** の単調遷移を確認しました。OOD の Spearman $\rho$ は **中央値 `1.000`・IQR `[0.900, 1.000]`**（個別値: `s=42: +1.000`, `s=100: +0.900`, `s=2026: +1.000`, `s=7: +1.000`, `s=314: -0.359`；`s=314` のみ非単調）。なお中間点 $\lambda = 0.50$ での `KL` 低下（`0.2865 → 0.1885`）および `val_loss` 微減（`4.1095 → 4.0780`）は、重み平均化に伴うノルム縮小および凸性（Jensen の不等式）と整合する現象であり、特別な幾何構造の単独証拠とはみなしていません。
-4. **シード間直交性（神経冗長性）**: 異シード間の差分ベクトル $\Delta W_B - \Delta W_A$ 同士のコサイン類似度は `+0.0036 ± 0.0107`（2D: `+0.0077 ± 0.0106`）とほぼ直交しており、同一の行動選好を実現する独立な低ランク解がシードごとに別部分空間へ形成されることを示しました。
-
----
-
-### 10. `v2.0` Stage 2: 遠距離 OOD 条件付き暗黙知の探索検証（16 ドメイン × Input-Gated 2-Expert Slow）
-
-![Stage 2a Pilot E=1 vs E=2](assets/conditional_tacit_v2_pilot.png)
-![Stage 2b N=10 x 28c Confirmation](assets/conditional_tacit_v2.png)
-
-詳細データ: **[results/conditional_tacit_v2_pilot.md](results/conditional_tacit_v2_pilot.md)** / **[results/conditional_tacit_v2.md](results/conditional_tacit_v2.md)**
-
-`v1.0` の遠距離 OOD 転移の壁を調査するため、**16 場面ドメインランダム化**（`v2_16domain`: 既存 4 物理系＋12 抽象場面、OOD 10 問と 100% 非重複）、**同文脈対照マージン損失**（`contrastive_xy_pair_weight=0.15`）、および**同一総ランク `r=32` を 2 分割して隠れ状態 $x$ でソフトゲーティングする Input-Gated 2-Expert Slow 層**（`core/plastic_layer.py`, `router_lb_weight=0.05`）を実装・評価しました：
-
-- **Stage 2a パイロット比較（`N=3 × 24c`, 同一総ランク `r=32`, Colab L4 単独）**:
-  - `Arm 1 (16-Domain, Single Slow E=1)`: 生存 `6/6`, ID `+0.4661 ± 0.1947`, Unseen OOD `+0.0912 ± 0.1630`（`2/3`, `g=+0.320`, `p_perm=0.500`, KL `0.971`）
-  - `Arm 2 (16-Domain, Gated E=2)`: 生存 `6/6`, ID `+0.1616 ± 0.2694`, Unseen OOD `+0.2106 ± 0.1732`（`3/3`, `g=+0.695`, `p_perm=0.250`, KL `0.769`）
-  - **重要メカニズム注記**: `N=3` の極小標本かつ標準偏差が大きく重複しており、さらに **`Arm 2` のルーター OOD ゲート分離度 `|P(e0|X) - P(e0|Y)|` は平均 `0.0066`（<1%）** とほぼゼロでした（密ルーティング下の負荷分散損失は均一 `1/E` 崩壊を罰しないため）。したがって KL 低下や OOD 差は「エキスパート専門分化」ではなく、**2 分割因数分解に伴う実効ステップ幅低下・暗黙的正則化による副次効果**の可能性が高いと解釈します。
-- **Stage 2b 多シード検証（`e2_gated`, `N=10 × 28c + Sham`, 30/30 生存・老化 `0`, commit `7b81cad` — 重大な交絡により確認実験としては未達・探索結果扱い）**:
-  - **全 10 シード統合値**: Unseen OOD 10 問交互作用 (`N - I`) は **`+0.0767 ± 0.1033`**（`7/10` 正、Paired `t=2.350`, 素 `p=0.0433`, Exact $2^{10}$ Perm `p=0.0469`, Wilcoxon `p=0.0645`, `g=+0.679`, **Percentile Bootstrap 10,000 回 95% CI `[+0.0129, +0.1331]`**）。対 Sham 直接対比較は片側のみ（`Normal - Sham = +0.0946`, 素 `p_perm=0.0273` に対し **`Inverted - Sham = +0.0179`, `p_perm=0.7246`** と Inverted 側の負方向逆転は不成立）。
-  - **帰無仮説を棄却できない 4 つの重大な統計・設計上の交絡**:
-    1. **多重検定補正で非有意**: 2 指標 `[In-Domain, OOD]` 族の Holm-Bonferroni 補正後は **`p_holm_t = 0.0866` / `p_holm_perm = 0.0938`**（Wilcoxon `p = 0.0645`）と有意水準 `0.05` を満たしません。
-    2. **パイロットシード重複（Winner's Curse）とハードウェアシャード差**: Local RTX 3050 4 シード（`42, 100, 2026, 7`, `gradient_checkpointing=True`, PyTorch Windows BF16）は **Stage 2a で `Arm 2` を選定した 3 シード（`42, 100, 2026`）をそのまま再利用**しており OOD `+0.1577 ± 0.0506` である一方、**完全に新規の Colab L4 6 シード（`314, 11, 29, 73, 137, 999`, `gradient_checkpointing=False`, Linux BF16）では OOD `+0.0227 ± 0.0944`（`3/6` 正）へ崩壊**しています（2 シャード差: **Welch `p = 0.0195`**, Mann-Whitney `p = 0.0381`）。異質な 2 群の統合は i.i.d. 仮定を満たしません。
-    3. **In-Domain の帰無崩壊**: 訓練 16 場面中 4 物理場面のみを測る旧 In-Domain プローブでは **`-0.0193 ± 0.2540`（`4/10` 正, `p = 0.8158`）** と効果が消失しました。
-    4. **結論**: 遠距離 OOD 転移の確証には至っていません。真の確認実験とするには、**単一ハードウェア・固定設定（`gradient_checkpointing` 統一）でパイロットと重複しない新規事前登録シードのみ**を用い、16 場面対応 ID プローブと厳密な専門化正則化で再検証する必要があります。
-
----
-
-### 11. `v2.0` Stage 3: 異種 Base 移植 (`google/gemma-4-E2B`)・3 アーム Base vs Instruct v2・短期逆転（負の結果）
-
-![Cross-Model Port Gemma-4-E2B](assets/cross_model_port_gemma4_e2b.png)
-![Stage 3B KL-Matched & Chat Template Base vs Instruct](assets/base_vs_instruct_v2.png)
-
-詳細データ: **[results/cross_model_port_gemma4_e2b.md](results/cross_model_port_gemma4_e2b.md)** / **[results/base_vs_instruct_v2.md](results/base_vs_instruct_v2.md)** / **[results/reversal_learning_v2.md](results/reversal_learning_v2.md)**
-
-1. **Stage 3C — 異種 Base モデル移植 (`google/gemma-4-E2B`, 35 層マルチモーダル Gemma 4 Base, 純粋 BF16)**:
-   - `core/plastic_layer.py` の汎用化（`language_model.layers` 自動検出、相対層指定 `0.35..0.90` → Layer `12..31` / 40 射影、`Gemma4AudioModel` の `sdpa→eager` 自動フォールバック）により Qwen3 固有の仮定ゼロで移植。
-   - **In-Domain 1D 双子分岐の再現（3 シード `42, 100, 2026` × `12c`, Sham 未実施）**: **全 6 個体生存 (`6/6`)・In-Domain `3/3` 全勝**（`s=42: +0.2706`, `s=100: +0.2798`, `s=2026: +0.2452`、平均 **`Δ(B - A) = +0.2652 ± 0.0179`**、Action-Subspace JS `0.00317`［参考: Qwen3 Stage 3B Base `0.00291`、ただし Gemma-4 側の Sham 基準値は未取得］）。
-   - **明確な未達点（OOD 失敗 & 単発アブレーション）**: **Unseen OOD 10 問は `-0.0279`（`1/3` 正: `s=42: -0.0921`, `s=100: -0.0061`, `s=2026: +0.0146`）と転移失敗**しており、また Sham 対照も未実施のため、現時点で確認できたのは「In-Domain 1D 分岐の移植」までであり OOD クロスモデル汎化は未達です。崩壊抑止（`B_no_kl` Cycle 4 で `KL = 3.137` 死 vs `C_dual_kl` `8/8` 生存 `KL = 0.297`）も `seed=42` 単発観察（`N=1`・8c）です。（※26B Sparse MoE 版 `google/gemma-4-26B-A4B` は Colab L4 22GB で 3D 統合 MoE エキスパートが 4-bit 対象外のため OOM し、`E2B` へフォールバックしました。）
-2. **Stage 3B — Base vs Instruct v2（`N=3 × 12c`, `embedding` 報酬・永続 `AdamW` — LR/KL 交絡および Chat Template 退化の記録）**:
-   - **Base (RLHF-Free, Raw, `lr=3.5e-5`)**: $H_0 = 6.713$, 生存 `6/6`, KL `0.109 ± 0.132`, ID **`+0.2746 ± 0.1847`** (`3/3`: `+0.4835, +0.2074, +0.1328`), OOD **`+0.0366 ± 0.0135`** (`3/3`), **リーク `0.0%`**。
-   - **Instruct (Raw, `lr=2.2e-5`)**: $H_0 = 5.106$, 生存 `6/6`, KL `0.049 ± 0.058`, ID `+0.0975 ± 0.0725` (`3/3`: `+0.1812, +0.0588, +0.0526`), OOD `+0.0243 ± 0.0334` (`2/3`), リーク `3.3%`。**交絡注記**: 学習率が約 1.6 倍異なり実測 KL も約半分（`0.049` vs `0.109`）になったため、Base と Instruct の純粋なモデル特性差とは分離できません。
-   - **Instruct (正規 Chat Template, `lr=2.2e-5`, 空システムプロンプト)**: `<|im_start|>assistant\n` 直後に `<think>` トークンが 99.9%+ 確率で固定発火した結果、**誕生時エントロピーが $H_0 = 0.002$ へ崩壊・`KL = 0.000`・リーク `100.0%`** の完全な学習不能状態（退化）に陥りました。これは同一条件下の対等比較ではなく、**「役割指示ゼロの素イベント列＋Qwen3 思考モード付き正規 Chat Template は即座に退化して可塑学習が成立しない」という境界条件の記録**です。
-3. **Stage 3A — 短期逆転学習 v2（`15c → 15c`, `N=3`, `--v2-reversal-tuning` — 明確な負の結果）**:
-   - **クロスオーバー達成率 `0/3`（完全未達）およびシード間の極端な不安定性**を確認しました（`s=42` は `+0.614` の双方向スイングを示した一方、`s=100` はほぼ停滞 `+0.013`、`s=2026` は意図と逆方向へ **`-0.857` 発散**し、3 シード平均の総反転スイングは `-0.0560 ± 0.7068`）。シフト検知ウォームアップ（`36` 拍動）・短期 FIFO 時間減衰（`0.70`）・シフト時パージでは 15 サイクル短期可逆性は解決できず（安全面のみ `6/6` 生存・`Max KL = 0.733`・老化警告 `0`）、50c→50c の `+1.430` 反転と対照的なネガティブ結果として報告します。
-
----
-
 ## Quickstart
 
 ### 1. セットアップ
@@ -356,15 +286,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv/bin/python -m experiments.eval_general_capabilities --seeds 42 100 2026 7 --regimes normal inverted
 .venv/bin/python -m experiments.kl_brake_before_after
 
-# Step H (v2.0): Stage 1 内部解剖 / Stage 2 16-Domain Gated Slow / Stage 3 短期逆転 v2・同 KL 予算 Base vs Instruct・異種 Base 移植
-.venv/bin/python -m experiments.mechanistic_anatomy
-.venv/bin/python -m experiments.conditional_tacit_v2 --seeds 42 100 2026 --cycles 24 --resume-partial
-.venv/bin/python -m experiments.conditional_tacit_eval --seeds 42 100 2026 7 314 11 29 73 137 999 --cycles 28 --include-sham --domain-set v2_16domain --slow-num-experts 2 --contrastive-xy-weight 0.15 --router-lb-weight 0.05 --resume-partial --report-prefix conditional_tacit_v2
-.venv/bin/python -m experiments.reversal_learning --seeds 42 100 2026 --cycles-per-phase 15 --lr-slow 4.5e-5 --v2-reversal-tuning --report-prefix reversal_learning_v2
-.venv/bin/python -m experiments.base_vs_instruct_v2 --seeds 42 100 2026 --cycles 12
-.venv/bin/python -m experiments.cross_model_port --model-name google/gemma-4-E2B --tag gemma4_e2b --seeds 42 100 2026 --cycles 12 --ablation-cycles 8
-
-# Step I: 推論速度ベンチマーク & 主要公開用グラフ（assets/*.png 主要17枚；補助図4枚を含む全21枚）の再生成
+# Step H: 推論速度ベンチマーク & 公開用グラフ（assets/*.png 全11枚）の再生成
 .venv/bin/python -m experiments.benchmark_inference
 .venv/bin/python -m experiments.plot_results
 ```
@@ -406,11 +328,7 @@ $env:PYTHONPATH = "."
 2. **Base vs Instruct 比較の条件範囲**: セクション 7 の 3アーム対照（`lr=3.5e-5` および Low-LR `1.5e-5`）は 8サイクル・チャットテンプレート無しの直接継続プロトコル（`dense` 報酬・非永続オプティマイザ）で実施しました。Instruct Low-LR 条件は `KL=0.064` で生存 `6/6`・In-Domain `3/3` を回復しており、Instruct 側へ正規チャットテンプレートを適用した場合や、16サイクル・埋め込み報酬・永続 `AdamW`・**同一 KL 予算一致**条件での追加比較が今後の検証課題です。
 3. **短期逆転学習の慣性ラグと今後の調整点**:
    - 100サイクル実測（`50c Env A → 50c Env B`）では 100/100 サイクル完走・`Max KL = 1.519`・後半傾き `-0.00479/c`・VRAM 定常（`3,395 / 4,809 MB`）のまま **`+0.419 → -0.618 → +0.812`（`+1.430` 反転）** を達成しましたが、3シード短期逆転学習（`15c → 15c`）では 6/6 全個体生存・リプレイ飢餓解消・老化警告 `0` ながらクロスオーバー `0/3` に留まりました（c=15 時点で長期枠が空のまま短期 FIFO 120 件に Phase 1 記憶が残存する 5〜10 サイクルの慣性ラグと、Phase 1 での `shift_threshold=0.35` ラッチ発火が主因。短期 FIFO 側の時間減衰強化・発火閾値の再調整が次の改善ポイントです）。
-4. **`v2.0` 時点の残存限界と次期課題**:
-   - **Stage 2b の交絡・非有意性・ルーター形骸化**: 全 10 シード統合 OOD 交互作用は 2 指標 Holm 後非有意（`p=0.0866/0.0938`）、旧 4 場面 ID は帰無（`-0.0193, p=0.816`）、Local 4 シード（Pilot シード 3 件重複・RTX 3050・`grad_ckpt=True`: `+0.1577`）と新規 Colab L4 6 シード（`grad_ckpt=False`: `+0.0227`）に統計的に有意なシャード差（`p=0.0195`）が存在し、さらにルーター OOD ゲート分離は `0.0066`（<1%）と専門分化が起きていません。遠距離 OOD 転移の確認には、**単一ハードウェア・固定設定・パイロット非重複の新規事前登録シード（`N >= 16`）**、16 場面対応 ID プローブ、およびトークン単位エントロピー正則化や Top-k ルーティング等の専門化機構が不可欠です。
-   - **Stage 3A 短期逆転（15c→15c）の失敗と不安定性**: `--v2-reversal-tuning` 下でもクロスオーバーは `0/3`、シード間で `+0.614` vs `-0.857` の逆方向発散が起きました。シフト検知時に永続 `AdamW` の 1 次モーメンタムを減衰させる「メタ可塑的オプティマイザ減衰」の検証が次の改善ポイントです。
-   - **Stage 3B の LR/KL 交絡と Chat Template 退化**: Stage 3B では Base (`lr=3.5e-5, KL=0.109`) と Instruct (`lr=2.2e-5, KL=0.049`) の学習率および実測 KL が一致しておらず、また Instruct 正規 Chat Template は `<think>` 固定化で `H_0=0.002` へ退化しました。`enable_thinking=False` や同一学習率・厳密 KL 一致スイープでの再評価が必要です。
-   - **Stage 3C 異種モデル移植の OOD 未達と大規模 Sparse MoE**: `google/gemma-4-E2B`（BF16, 35 層）では In-Domain 1D 分岐（`+0.2652 ± 0.0179`, `3/3`, Sham 未実施）を確認した一方、Unseen OOD 転移は `-0.0279`（`1/3`）と未達であり、崩壊アブレーションも `N=1` に留まります。Gemma-4 側での Sham 対照・多シード崩壊アブレーション・OOD 原因切り分けに加え、26B Sparse MoE（`google/gemma-4-26B-A4B`, `Inkling-2-Mini-Base`）の A100/H100 80GB 専用検証、および MMLU / GSM8K / WikiText-2 全量評価への拡張が継続課題です。
+4. **一般能力評価・条件付き暗黙知の OOD 転移および単一ハードウェア完全再現**: v1.0 で Phase 4c 28 サイクル育成済み 8 個体（4 シード×2 条件）に対し WikiText-2 PPL（200 パッセージ）・MMLU（200 問）・GSM8K（100 問）の多シード維持を実証済みですが、MMLU / GSM8K / WikiText-2 全量評価への拡張は今後の課題です。条件付き暗黙知（セクション 8）の Phase 4c（`N=10 × 28c`, 30/30 生存, Local 4 + Colab L4 6 分割統合）では **In-Domain 交互作用（`N - I`）がノンパラメトリック正確置換・Wilcoxon 検定の Holm 補正後 `p=0.0391 < 0.05`（`g=+0.722`）** を示した一方、対応 `t` 検定 Holm 補正（`p=0.0679`）・対 Sham 直接対比較（`p_perm=0.4941 / 0.1328`）・未知 OOD 全体（`8/10` 正ながら `p_perm=0.4082`）は非有意に留まりました。単一ハードウェアでの全軌跡 JSON 再実行、訓練ドメインの 12 場面以上への拡張、および他モデルファミリー（Llama / Gemma 等）への横展開を v2.0 の主要課題とします。
 
 ---
 

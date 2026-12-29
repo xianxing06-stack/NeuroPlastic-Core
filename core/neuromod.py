@@ -66,14 +66,12 @@ class RewardBaselineTracker:
         slow_beta: float = 0.04,
         shift_threshold: float = 0.35,
         shift_latch_decay: float = 0.98,
-        shift_warmup_steps: int = 12,
     ) -> None:
         self.ema_beta = max(1e-4, min(1.0, float(ema_beta)))
         self.fast_beta = max(1e-4, min(1.0, float(fast_beta)))
         self.slow_beta = max(1e-4, min(1.0, float(slow_beta)))
         self.shift_threshold = max(0.0, float(shift_threshold))
         self.shift_latch_decay = max(0.0, min(1.0, float(shift_latch_decay)))
-        self.shift_warmup_steps = max(1, int(shift_warmup_steps))
         self.baseline = float(initial_baseline)
         self.ema_fast = float(initial_baseline)
         self.ema_slow = float(initial_baseline)
@@ -83,7 +81,7 @@ class RewardBaselineTracker:
 
     def _instant_regime_shift_score(self) -> float:
         """Compute instantaneous variance-normalized regime-shift surprise in [0, 1]."""
-        if self.count < self.shift_warmup_steps:
+        if self.count < 12:
             return 0.0
         fast_corr = self.ema_fast / max(1e-8, 1.0 - (1.0 - self.fast_beta) ** self.count)
         slow_corr = self.ema_slow / max(1e-8, 1.0 - (1.0 - self.slow_beta) ** self.count)
@@ -129,7 +127,6 @@ class RewardBaselineTracker:
             "slow_beta": self.slow_beta,
             "shift_threshold": self.shift_threshold,
             "shift_latch_decay": self.shift_latch_decay,
-            "shift_warmup_steps": int(self.shift_warmup_steps),
             "baseline": round(self.baseline, 6),
             "ema_fast": round(self.ema_fast, 6),
             "ema_slow": round(self.ema_slow, 6),
@@ -151,8 +148,6 @@ class RewardBaselineTracker:
             self.shift_threshold = max(0.0, float(data["shift_threshold"]))
         if "shift_latch_decay" in data:
             self.shift_latch_decay = max(0.0, min(1.0, float(data["shift_latch_decay"])))
-        if "shift_warmup_steps" in data:
-            self.shift_warmup_steps = max(1, int(data["shift_warmup_steps"]))
         if "baseline" in data:
             self.baseline = float(data["baseline"])
         if "ema_fast" in data:
@@ -756,10 +751,6 @@ class SalienceReplayBuffer:
         contrastive_pairs: bool = True,
         regime_shift_score: float = 0.0,
         current_heartbeat: int | None = None,
-        short_term_age_decay: float | None = None,
-        shift_purge_age_cycles: float | None = None,
-        shift_purge_threshold: float = 0.25,
-        heartbeats_per_cycle: int = 12,
     ) -> list[ReplayItem]:
         """Sample valence-balanced contrastive pairs `[pos_0, neg_0, ...]` across short + long tiers.
 
@@ -767,9 +758,6 @@ class SalienceReplayBuffer:
         long-term reservoir contributes ~35% of samples; during sharp environmental shifts
         (`regime_shift_score -> 1`), long-term share drops smoothly to ~5% and recent short-term
         share rises to 85% so the organism rapidly adapts without catastrophic hysteresis.
-        When `short_term_age_decay` or `shift_purge_age_cycles` are enabled (v2.0 reversal tuning),
-        stale pre-shift short-term FIFO memories are softly decayed or filtered during active
-        regime shifts without any weight reset or oracle boundary labels.
         """
         short_all = list(self._short_term)
         long_all = [it for _, it in self._long_term]
@@ -779,24 +767,7 @@ class SalienceReplayBuffer:
         shift = max(0.0, min(1.0, float(regime_shift_score)))
         lt_ratio = 0.35 * (1.0 - 0.85 * shift)  # 0.35 (stationary) -> 0.0525 (sharp shift)
         rec_frac = 0.50 + 0.35 * shift          # 0.50 (stationary) -> 0.85 (sharp shift)
-        if short_term_age_decay is not None:
-            age_decay = max(0.20, min(1.0, float(short_term_age_decay) * (1.0 - 0.25 * shift)))
-        else:
-            age_decay = 0.95 - 0.15 * shift     # 0.95/cycle (stationary) -> 0.80/cycle (sharp shift)
-
-        if (
-            shift_purge_age_cycles is not None
-            and current_heartbeat is not None
-            and shift >= float(shift_purge_threshold)
-        ):
-            max_age_hb = float(shift_purge_age_cycles) * max(1.0, float(heartbeats_per_cycle))
-            fresh_short = [
-                it for it in short_all if (int(current_heartbeat) - int(it.heartbeat)) <= max_age_hb
-            ]
-            if len(fresh_short) >= 4:
-                short_all = fresh_short
-                lt_ratio = 0.0
-                rec_frac = 0.90
+        age_decay = 0.95 - 0.15 * shift         # 0.95/cycle (stationary) -> 0.80/cycle (sharp shift)
 
         # Optional 4-quadrant (context_tag x valence) balanced sampling ONLY when items carry
         # distinct non-None context tags (e.g., "X" and "Y"). Legacy runs (`context_tag=None`)

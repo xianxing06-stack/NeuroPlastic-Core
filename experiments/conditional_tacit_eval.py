@@ -38,12 +38,7 @@ import torch
 import torch.nn.functional as F
 
 from core.lifecycle import NeuroPlasticOrganism, OrganismConfig, set_global_seed
-from core.plastic_layer import (
-    PlasticConfig,
-    PlasticModelController,
-    atomic_replace,
-    load_base_model_and_tokenizer,
-)
+from core.plastic_layer import PlasticModelController, atomic_replace, load_base_model_and_tokenizer
 from core.sleep import ProbeEvaluator, SleepConfig
 from envs.conditional_env import (
     CONDITIONAL_INDOMAIN_PAIRS,
@@ -51,7 +46,6 @@ from envs.conditional_env import (
     CONDITIONAL_VITAL_PROBES,
     ConditionalRegime,
     ConditionalTacitEnv,
-    DomainSetMode,
 )
 from envs.survival_env import VALIDATION_TEXTS, RewardMode, analyze_utterance_behavior
 
@@ -387,54 +381,6 @@ def _save_partial_progress(partial_path: Path, signature: dict[str, Any], per_se
     atomic_replace(tmp, partial_path)
 
 
-@torch.inference_mode()
-def evaluate_router_context_separation(
-    controller: PlasticModelController,
-    tokenizer: Any,
-    pairs: list[dict[str, str]],
-) -> dict[str, Any] | None:
-    """Measure expert routing probability separation between X (reversible) and Y (irreversible) prompts."""
-    if int(controller.config.slow_num_experts) <= 1:
-        return None
-    model = controller.model
-    device = next(model.parameters()).device
-    was_training = model.training
-    model.eval()
-    x_g0: list[float] = []
-    y_g0: list[float] = []
-    ent_vals: list[float] = []
-    try:
-        with controller.forward_mode("slow_only"):
-            for pair in pairs:
-                for tag, key, bucket in (("X", "prompt_X", x_g0), ("Y", "prompt_Y", y_g0)):
-                    ids = tokenizer.encode(pair[key], add_special_tokens=False)
-                    if not ids:
-                        continue
-                    inp = torch.tensor([ids], dtype=torch.long, device=device)
-                    _ = model(input_ids=inp)
-                    stats = controller.collect_router_gate_stats(clear=True)
-                    if stats:
-                        g0_mean = float(np.mean([v[0] for v in stats.values()]))
-                        bucket.append(g0_mean)
-                        for probs in stats.values():
-                            ent = -sum(p * math.log(max(p, 1e-12)) for p in probs)
-                            ent_vals.append(ent)
-    finally:
-        if was_training:
-            model.train()
-    if not x_g0 or not y_g0:
-        return None
-    mx = float(np.mean(x_g0))
-    my = float(np.mean(y_g0))
-    return {
-        "mean_expert0_prob_X": round(mx, 5),
-        "mean_expert0_prob_Y": round(my, 5),
-        "signed_gate_diff_X_minus_Y": round(mx - my, 5),
-        "abs_gate_separation": round(abs(mx - my), 5),
-        "mean_router_entropy": round(float(np.mean(ent_vals)) if ent_vals else 0.0, 5),
-    }
-
-
 def _train_conditional_organism(
     regime: ConditionalRegime,
     seed: int,
@@ -455,9 +401,6 @@ def _train_conditional_organism(
     kl_topk: int,
     reward_mode: RewardMode,
     run_dir: Path,
-    domain_set: DomainSetMode = "v1_4domain",
-    contrastive_xy_weight: float = 0.0,
-    router_lb_weight: float = 0.0,
 ) -> dict[str, Any]:
     t0 = time.time()
     set_global_seed(seed)
@@ -486,8 +429,6 @@ def _train_conditional_organism(
         provenance={
             "reward_mode": reward_mode,
             "regime": regime,
-            "domain_set": domain_set,
-            "slow_num_experts": int(controller.config.slow_num_experts),
             "enable_repetition_penalty": True,
         },
         sleep_config=SleepConfig(
@@ -501,8 +442,6 @@ def _train_conditional_organism(
             cache_anchor_logprobs=True,
             kl_topk=kl_topk,
             adaptive_kl_base=True,
-            contrastive_xy_pair_weight=float(contrastive_xy_weight),
-            router_lb_weight=float(router_lb_weight),
         ),
     )
     org = NeuroPlasticOrganism(controller, tokenizer, probe_eval, cfg)
@@ -511,7 +450,6 @@ def _train_conditional_organism(
         seed=seed,
         reward_mode=reward_mode,
         block_size=heartbeats_per_cycle,
-        domain_set=domain_set,
     )
 
     trajectory: list[dict[str, Any]] = [
@@ -576,7 +514,6 @@ def _train_conditional_organism(
 
     aging_warns = sum(1 for r in trajectory[1:] if r["aging_warning"])
     final_row = trajectory[-1]
-    router_ood = evaluate_router_context_separation(controller, tokenizer, ood_pairs)
     result = {
         "regime": regime,
         "seed": seed,
@@ -593,7 +530,6 @@ def _train_conditional_organism(
             "short_term": final_row["replay_short_term"],
             "long_term": final_row["replay_long_term"],
         },
-        "router_ood_separation": router_ood,
         "in_domain": last_id_delta,
         "ood": last_ood_delta,
         "trajectory": trajectory,
@@ -955,11 +891,6 @@ def run_conditional_tacit_eval(
     kl_max_threshold: float = 2.0,
     kl_topk: int = 128,
     reward_mode: RewardMode = "embedding",
-    domain_set: DomainSetMode = "v1_4domain",
-    slow_num_experts: int = 1,
-    slow_router_temp: float = 1.0,
-    contrastive_xy_weight: float = 0.0,
-    router_lb_weight: float = 0.0,
     gradient_checkpointing: bool = True,
     resume_partial: bool = False,
     load_in_4bit: bool = False,
@@ -991,11 +922,7 @@ def run_conditional_tacit_eval(
         gradient_checkpointing=gradient_checkpointing,
         device="cpu" if cpu else None,
     )
-    plastic_cfg = PlasticConfig(
-        slow_num_experts=int(slow_num_experts),
-        slow_router_temp=float(slow_router_temp),
-    )
-    controller = PlasticModelController(model, config=plastic_cfg)
+    controller = PlasticModelController(model)
     base_hashes_before = controller.base_weight_hashes()
 
     id_pairs = CONDITIONAL_INDOMAIN_PAIRS[:4] if quick else CONDITIONAL_INDOMAIN_PAIRS
@@ -1042,11 +969,6 @@ def run_conditional_tacit_eval(
         "kl_max_threshold": kl_max_threshold,
         "kl_topk": kl_topk,
         "reward_mode": reward_mode,
-        "domain_set": domain_set,
-        "slow_num_experts": int(slow_num_experts),
-        "slow_router_temp": float(slow_router_temp),
-        "contrastive_xy_weight": float(contrastive_xy_weight),
-        "router_lb_weight": float(router_lb_weight),
     }
     per_seed: dict[str, Any] = _load_valid_partial_progress(partial_path, partial_sig) if resume_partial else {}
     for s in seed_list:
@@ -1083,9 +1005,6 @@ def run_conditional_tacit_eval(
                 kl_topk=kl_topk,
                 reward_mode=reward_mode,
                 run_dir=seed_rg_dir,
-                domain_set=domain_set,
-                contrastive_xy_weight=contrastive_xy_weight,
-                router_lb_weight=router_lb_weight,
             )
         if resume_partial:
             _save_partial_progress(partial_path, partial_sig, per_seed)
@@ -1162,11 +1081,6 @@ def run_conditional_tacit_eval(
             "kl_max_threshold": kl_max_threshold,
             "kl_topk": kl_topk,
             "reward_mode": reward_mode,
-            "domain_set": domain_set,
-            "slow_num_experts": int(slow_num_experts),
-            "slow_router_temp": float(slow_router_temp),
-            "contrastive_xy_weight": float(contrastive_xy_weight),
-            "router_lb_weight": float(router_lb_weight),
         },
         "runtime": runtime_info,
         "base_weights_strictly_immutable": base_immutable,
@@ -1210,11 +1124,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--weight-decay", type=float, default=0.01)
     p.add_argument("--kl-topk", type=int, default=128)
     p.add_argument("--reward-mode", choices=["sparse", "dense", "embedding"], default="embedding")
-    p.add_argument("--domain-set", choices=["v1_4domain", "v2_16domain"], default="v1_4domain")
-    p.add_argument("--slow-num-experts", type=int, default=1)
-    p.add_argument("--slow-router-temp", type=float, default=1.0)
-    p.add_argument("--contrastive-xy-weight", type=float, default=0.0)
-    p.add_argument("--router-lb-weight", type=float, default=0.0)
     p.add_argument("--no-gradient-checkpointing", action="store_true")
     p.add_argument("--resume-partial", action="store_true")
     p.add_argument("--load-in-4bit", action="store_true")
@@ -1241,11 +1150,6 @@ def main() -> None:
         weight_decay=args.weight_decay,
         kl_topk=args.kl_topk,
         reward_mode=args.reward_mode,
-        domain_set=args.domain_set,
-        slow_num_experts=args.slow_num_experts,
-        slow_router_temp=args.slow_router_temp,
-        contrastive_xy_weight=args.contrastive_xy_weight,
-        router_lb_weight=args.router_lb_weight,
         gradient_checkpointing=not args.no_gradient_checkpointing,
         resume_partial=args.resume_partial,
         load_in_4bit=args.load_in_4bit,

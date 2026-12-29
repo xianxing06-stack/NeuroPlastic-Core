@@ -89,22 +89,6 @@ class PlasticConfig:
     fast_washout: float = 0.20
     slow_rank: int = 32
     slow_alpha: float = 64.0  # alpha / r = 2.0
-    # v2.0 backward-compatible extensions (defaults reproduce v1.0 bit-for-bit):
-    slow_num_experts: int = 1  # >1 enables Input-Gated Multi-Expert Slow (r_e = slow_rank // E)
-    slow_router_temp: float = 1.0
-    target_layer_start_ratio: float | None = None  # optional relative layer range for cross-model porting
-    target_layer_end_ratio: float | None = None
-    skip_missing_target_modules: bool = False  # True skips missing projections (e.g. MoE down_proj)
-
-    def __post_init__(self) -> None:
-        if int(self.slow_num_experts) < 1:
-            raise ValueError(f"slow_num_experts must be >= 1, got {self.slow_num_experts!r}")
-        if int(self.slow_rank) % int(self.slow_num_experts) != 0:
-            raise ValueError(
-                f"slow_rank ({self.slow_rank}) must be divisible by slow_num_experts ({self.slow_num_experts})."
-            )
-        if float(self.slow_router_temp) <= 0.0:
-            raise ValueError(f"slow_router_temp must be > 0, got {self.slow_router_temp!r}")
 
     @property
     def fast_scaling(self) -> float:
@@ -115,26 +99,8 @@ class PlasticConfig:
         return self.slow_alpha / float(self.slow_rank)
 
     @property
-    def slow_expert_rank(self) -> int:
-        return int(self.slow_rank) // int(self.slow_num_experts)
-
-    @property
     def num_target_layers(self) -> int:
         return self.target_layer_end - self.target_layer_start + 1
-
-    def resolve_layer_bounds(self, num_layers: int) -> tuple[int, int]:
-        """Resolve inclusive [start, end] layer indices from explicit bounds or relative ratios."""
-        if int(num_layers) < 1:
-            raise ValueError(f"num_layers must be >= 1, got {num_layers!r}")
-        if self.target_layer_start_ratio is not None or self.target_layer_end_ratio is not None:
-            r_start = 0.35 if self.target_layer_start_ratio is None else float(self.target_layer_start_ratio)
-            r_end = 0.90 if self.target_layer_end_ratio is None else float(self.target_layer_end_ratio)
-            if not (0.0 <= r_start < r_end <= 1.0):
-                raise ValueError(f"Invalid layer ratios (require 0.0 <= start < end <= 1.0): [{r_start}, {r_end}]")
-            start = max(0, min(num_layers - 1, int(math.floor(r_start * num_layers))))
-            end = max(start, min(num_layers - 1, int(math.ceil(r_end * num_layers)) - 1))
-            return start, end
-        return int(self.target_layer_start), int(self.target_layer_end)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -146,9 +112,7 @@ class PlasticConfig:
         payload = dict(data)
         if "target_modules" in payload:
             payload["target_modules"] = tuple(payload["target_modules"])
-        valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
-        filtered = {k: v for k, v in payload.items() if k in valid_fields}
-        return cls(**filtered)
+        return cls(**payload)
 
 
 def _infer_linear_dims_and_device(layer: nn.Module) -> tuple[int, int, torch.device]:
@@ -185,8 +149,6 @@ class DualPlasticLinear(nn.Module):
         self.config = config
         self.fast_scaling = config.fast_scaling
         self.slow_scaling = config.slow_scaling
-        self.slow_num_experts = int(config.slow_num_experts)
-        self.slow_router_temp = float(config.slow_router_temp)
         self.mode: ForwardMode = "active"
 
         # Adapters live in FP32 for numerical stability across BF16 / 4-bit NF4 bases.
@@ -203,16 +165,6 @@ class DualPlasticLinear(nn.Module):
             torch.zeros((out_features, config.slow_rank), dtype=torch.float32, device=device)
         )
 
-        # Optional lightweight input-dependent router for Multi-Expert Slow (v2.0).
-        if self.slow_num_experts > 1:
-            self.slow_router: nn.Linear | None = nn.Linear(
-                in_features, self.slow_num_experts, bias=True, dtype=torch.float32, device=device
-            )
-            nn.init.normal_(self.slow_router.weight, mean=0.0, std=0.02)
-            nn.init.zeros_(self.slow_router.bias)
-        else:
-            self.slow_router = None
-
         # Kaiming init on A; zero init on B guarantees exact Base equivalence at birth (t=0).
         nn.init.kaiming_uniform_(self.fast_A, a=math.sqrt(5))
         nn.init.kaiming_uniform_(self.slow_A, a=math.sqrt(5))
@@ -222,9 +174,6 @@ class DualPlasticLinear(nn.Module):
         # Transient in-memory pre-sleep Slow snapshot (never serialized to disk).
         self._prev_slow_A: torch.Tensor | None = None
         self._prev_slow_B: torch.Tensor | None = None
-        self._prev_slow_router_w: torch.Tensor | None = None
-        self._prev_slow_router_b: torch.Tensor | None = None
-        self._last_router_probs: torch.Tensor | None = None
 
         # Auto-invalidating native-dtype fused inference cache (used ONLY when grad is disabled).
         self._infer_cache_key: tuple[Any, ...] | None = None
@@ -332,46 +281,13 @@ class DualPlasticLinear(nn.Module):
     ) -> torch.Tensor:
         return F.linear(F.linear(x_fp32, mat_a), mat_b) * scaling
 
-    def _gated_slow_delta(
-        self,
-        x_fp32: torch.Tensor,
-        mat_a: torch.Tensor,
-        mat_b: torch.Tensor,
-        router_w: torch.Tensor,
-        router_b: torch.Tensor | None,
-        *,
-        record_stats: bool = False,
-    ) -> torch.Tensor:
-        """Input-gated Multi-Expert Slow projection with exact uniform-scale parity to E=1."""
-        num_e = self.slow_num_experts
-        rank_total = int(mat_a.shape[0])
-        r_e = rank_total // num_e
-        logits = F.linear(x_fp32, router_w, router_b) / self.slow_router_temp
-        gates = F.softmax(logits, dim=-1)  # (..., E)
-        if record_stats:
-            probs = gates.reshape(-1, num_e).mean(dim=0)
-            # Only retain autograd graph when router is actively trainable under grad;
-            # detach during awake/eval passes to prevent dangling VRAM graph leaks.
-            if not (torch.is_grad_enabled() and router_w.requires_grad):
-                probs = probs.detach()
-            self._last_router_probs = probs
-        h = F.linear(x_fp32, mat_a)  # (..., slow_rank)
-        prefix = h.shape[:-1]
-        h_e = h.reshape(*prefix, num_e, r_e)
-        h_gated = (h_e * (gates * float(num_e)).unsqueeze(-1)).reshape(*prefix, rank_total)
-        return F.linear(h_gated, mat_b) * self.slow_scaling
-
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         base_out = self.base_layer(x)
         if self.mode == "base":
             return base_out
 
-        # Fast fused inference path for E=1 when autograd is disabled (zero Base weight/output mutation).
-        if (
-            self.slow_num_experts == 1
-            and not torch.is_grad_enabled()
-            and self.mode in ("active", "slow_only")
-        ):
+        # Fast fused inference path when autograd is disabled (zero Base weight/output mutation).
+        if not torch.is_grad_enabled() and self.mode in ("active", "slow_only"):
             a_fused, b_fused, is_zero = self._get_fused_inference_factors(
                 self.mode, x.device, x.dtype
             )
@@ -385,32 +301,15 @@ class DualPlasticLinear(nn.Module):
 
         x_fp32 = x.to(dtype=torch.float32)
         if self.mode == "active":
-            fast_d = self._low_rank_delta(x_fp32, self.fast_A, self.fast_B, self.fast_scaling)
-            if self.slow_router is not None:
-                slow_d = self._gated_slow_delta(
-                    x_fp32,
-                    self.slow_A,
-                    self.slow_B,
-                    self.slow_router.weight,
-                    self.slow_router.bias,
-                    record_stats=True,
-                )
-            else:
-                slow_d = self._low_rank_delta(x_fp32, self.slow_A, self.slow_B, self.slow_scaling)
-            return base_out + (fast_d + slow_d).to(dtype=base_out.dtype)
+            delta = self._low_rank_delta(
+                x_fp32, self.fast_A, self.fast_B, self.fast_scaling
+            ) + self._low_rank_delta(
+                x_fp32, self.slow_A, self.slow_B, self.slow_scaling
+            )
+            return base_out + delta.to(dtype=base_out.dtype)
 
         if self.mode == "slow_only":
-            if self.slow_router is not None:
-                delta = self._gated_slow_delta(
-                    x_fp32,
-                    self.slow_A,
-                    self.slow_B,
-                    self.slow_router.weight,
-                    self.slow_router.bias,
-                    record_stats=True,
-                )
-            else:
-                delta = self._low_rank_delta(x_fp32, self.slow_A, self.slow_B, self.slow_scaling)
+            delta = self._low_rank_delta(x_fp32, self.slow_A, self.slow_B, self.slow_scaling)
             return base_out + delta.to(dtype=base_out.dtype)
 
         if self.mode == "prev_slow":
@@ -418,23 +317,9 @@ class DualPlasticLinear(nn.Module):
                 raise RuntimeError(
                     "prev_slow forward mode requested without an active pre-sleep snapshot."
                 )
-            if self.slow_router is not None:
-                if self._prev_slow_router_w is None:
-                    raise RuntimeError(
-                        "prev_slow forward mode requested without a pre-sleep router snapshot."
-                    )
-                delta = self._gated_slow_delta(
-                    x_fp32,
-                    self._prev_slow_A,
-                    self._prev_slow_B,
-                    self._prev_slow_router_w,
-                    self._prev_slow_router_b,
-                    record_stats=False,
-                )
-            else:
-                delta = self._low_rank_delta(
-                    x_fp32, self._prev_slow_A, self._prev_slow_B, self.slow_scaling
-                )
+            delta = self._low_rank_delta(
+                x_fp32, self._prev_slow_A, self._prev_slow_B, self.slow_scaling
+            )
             return base_out + delta.to(dtype=base_out.dtype)
 
         raise ValueError(f"Unsupported forward mode: {self.mode!r}")
@@ -456,20 +341,12 @@ class DualPlasticLinear(nn.Module):
         """Capture transient in-memory Slow snapshot for sleep trust-region KL."""
         self._prev_slow_A = self.slow_A.detach().clone()
         self._prev_slow_B = self.slow_B.detach().clone()
-        if self.slow_router is not None:
-            self._prev_slow_router_w = self.slow_router.weight.detach().clone()
-            self._prev_slow_router_b = (
-                self.slow_router.bias.detach().clone() if self.slow_router.bias is not None else None
-            )
 
     @torch.no_grad()
     def clear_prev_slow(self) -> None:
         """Release transient pre-sleep Slow snapshot immediately after sleep."""
         self._prev_slow_A = None
         self._prev_slow_B = None
-        self._prev_slow_router_w = None
-        self._prev_slow_router_b = None
-        self._last_router_probs = None
 
     @torch.no_grad()
     def fast_delta_matrix(self) -> torch.Tensor:
@@ -483,27 +360,14 @@ class DualPlasticLinear(nn.Module):
 
 
 def _resolve_transformer_layers(model: nn.Module) -> nn.ModuleList:
-    """Locate the transformer decoder layer list across CausalLM and MultimodalLM architectures."""
-    candidate_paths = (
-        ("model", "language_model", "layers"),
-        ("language_model", "model", "layers"),
-        ("language_model", "layers"),
-        ("model", "layers"),
-        ("layers",),
-        ("transformer", "h"),
-    )
-    for path in candidate_paths:
-        cur: Any = model
-        ok = True
-        for attr in path:
-            cur = getattr(cur, attr, None)
-            if cur is None:
-                ok = False
-                break
-        if ok and isinstance(cur, (nn.ModuleList, list)) and len(cur) > 0:
-            return cur  # type: ignore[return-value]
+    """Locate the transformer decoder layer list on Qwen/Llama-style CausalLMs."""
+    inner = getattr(model, "model", None)
+    if inner is not None and hasattr(inner, "layers"):
+        return inner.layers
+    if hasattr(model, "layers"):
+        return model.layers
     raise AttributeError(
-        "Could not locate transformer layers (`model.layers`, `language_model.layers`, or `transformer.h`)."
+        "Could not locate transformer layers (`model.model.layers` or `model.layers`)."
     )
 
 
@@ -553,23 +417,16 @@ class PlasticModelController:
         # Step 2: Wrap ONLY target_layer_start..target_layer_end target projections.
         layers = _resolve_transformer_layers(self.model)
         num_layers = len(layers)
-        layer_start, layer_end = self.config.resolve_layer_bounds(num_layers)
-        if not (0 <= layer_start <= layer_end < num_layers):
+        if not (0 <= self.config.target_layer_start <= self.config.target_layer_end < num_layers):
             raise ValueError(
-                f"Target layer range [{layer_start}, {layer_end}] invalid for model with {num_layers} layers."
+                f"Target layer range [{self.config.target_layer_start}, "
+                f"{self.config.target_layer_end}] invalid for model with {num_layers} layers."
             )
-        self.resolved_layer_start = int(layer_start)
-        self.resolved_layer_end = int(layer_end)
 
-        for layer_idx in range(layer_start, layer_end + 1):
+        for layer_idx in range(self.config.target_layer_start, self.config.target_layer_end + 1):
             layer_mod = layers[layer_idx]
             for rel_path in self.config.target_modules:
-                try:
-                    parent, attr = _get_parent_and_attr(layer_mod, rel_path)
-                except AttributeError:
-                    if self.config.skip_missing_target_modules:
-                        continue
-                    raise
+                parent, attr = _get_parent_and_attr(layer_mod, rel_path)
                 existing = getattr(parent, attr)
                 if isinstance(existing, DualPlasticLinear):
                     wrapped = existing
@@ -578,11 +435,6 @@ class PlasticModelController:
                     setattr(parent, attr, wrapped)
                 key = f"layers.{layer_idx}.{rel_path}"
                 self.wrapped_modules[key] = wrapped
-
-        if not self.wrapped_modules:
-            raise RuntimeError(
-                f"No target modules matched {self.config.target_modules!r} in layers [{layer_start}, {layer_end}]."
-            )
 
         self._plastic_param_ids: set[int] = {
             id(p) for p in (*self.fast_parameters(), *self.slow_parameters())
@@ -599,42 +451,7 @@ class PlasticModelController:
         params: list[nn.Parameter] = []
         for mod in self.wrapped_modules.values():
             params.extend([mod.slow_A, mod.slow_B])
-            if mod.slow_router is not None:
-                params.append(mod.slow_router.weight)
-                if mod.slow_router.bias is not None:
-                    params.append(mod.slow_router.bias)
         return params
-
-    def clear_router_probs(self) -> None:
-        """Release cached per-forward router probabilities (prevents checkpoint recompute graph leaks)."""
-        for mod in self.wrapped_modules.values():
-            mod._last_router_probs = None
-
-    def collect_router_load_balance_loss(self, clear: bool = True) -> torch.Tensor | None:
-        """Compute differentiable load-balance penalty `mean(E * sum(p_e^2) - 1)` across gated modules."""
-        losses: list[torch.Tensor] = []
-        for mod in self.wrapped_modules.values():
-            probs = mod._last_router_probs
-            if probs is not None and mod.slow_num_experts > 1:
-                num_e = float(mod.slow_num_experts)
-                losses.append(num_e * torch.sum(probs * probs) - 1.0)
-            if clear:
-                mod._last_router_probs = None
-        if not losses:
-            return None
-        return torch.stack(losses).mean()
-
-    @torch.no_grad()
-    def collect_router_gate_stats(self, clear: bool = True) -> dict[str, list[float]]:
-        """Return per-module mean expert routing probabilities from the most recent forward pass."""
-        stats: dict[str, list[float]] = {}
-        for k, mod in self.wrapped_modules.items():
-            probs = mod._last_router_probs
-            if probs is not None and mod.slow_num_experts > 1:
-                stats[k] = [float(x) for x in probs.detach().cpu().tolist()]
-            if clear:
-                mod._last_router_probs = None
-        return stats
 
     def base_parameters(self) -> list[tuple[str, nn.Parameter]]:
         return [
@@ -710,10 +527,6 @@ class PlasticModelController:
             nn.init.kaiming_uniform_(mod.slow_A, a=math.sqrt(5))
             nn.init.zeros_(mod.fast_B)
             nn.init.zeros_(mod.slow_B)
-            if mod.slow_router is not None:
-                nn.init.normal_(mod.slow_router.weight, mean=0.0, std=0.02)
-                if mod.slow_router.bias is not None:
-                    nn.init.zeros_(mod.slow_router.bias)
             mod.clear_prev_slow()
 
     @torch.no_grad()
@@ -721,7 +534,7 @@ class PlasticModelController:
         """Irreversibly overwrite plastic weights at `path` (NO backups, NO rollback history)."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload: dict[str, Any] = {
+        payload = {
             "config": self.config.to_dict(),
             "metadata": dict(metadata or {}),
             "fast": {
@@ -739,19 +552,6 @@ class PlasticModelController:
                 for k, mod in self.wrapped_modules.items()
             },
         }
-        if any(mod.slow_router is not None for mod in self.wrapped_modules.values()):
-            payload["slow_router"] = {
-                k: {
-                    "weight": mod.slow_router.weight.detach().cpu().clone(),
-                    "bias": (
-                        mod.slow_router.bias.detach().cpu().clone()
-                        if mod.slow_router.bias is not None
-                        else None
-                    ),
-                }
-                for k, mod in self.wrapped_modules.items()
-                if mod.slow_router is not None
-            }
         tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         try:
             with tmp_path.open("wb") as f:
@@ -771,7 +571,6 @@ class PlasticModelController:
         payload = torch.load(Path(path), map_location="cpu", weights_only=True)
         fast_state = payload["fast"]
         slow_state = payload["slow"]
-        router_state = payload.get("slow_router")
         if set(fast_state.keys()) != set(self.wrapped_modules.keys()):
             raise KeyError("Saved plastic state keys do not match wrapped modules.")
         for k, mod in self.wrapped_modules.items():
@@ -779,17 +578,6 @@ class PlasticModelController:
             mod.fast_B.copy_(fast_state[k]["B"].to(device=mod.fast_B.device, dtype=torch.float32))
             mod.slow_A.copy_(slow_state[k]["A"].to(device=mod.slow_A.device, dtype=torch.float32))
             mod.slow_B.copy_(slow_state[k]["B"].to(device=mod.slow_B.device, dtype=torch.float32))
-            if mod.slow_router is not None:
-                if not isinstance(router_state, dict) or k not in router_state:
-                    raise KeyError(f"Saved plastic state missing `slow_router` entry for {k!r}.")
-                mod.slow_router.weight.copy_(
-                    router_state[k]["weight"].to(device=mod.slow_router.weight.device, dtype=torch.float32)
-                )
-                if mod.slow_router.bias is not None and router_state[k].get("bias") is not None:
-                    mod.slow_router.bias.copy_(
-                        router_state[k]["bias"].to(device=mod.slow_router.bias.device, dtype=torch.float32)
-                    )
-        self.clear_inference_cache()
         return dict(payload.get("metadata", {}))
 
     @torch.no_grad()
@@ -956,54 +744,13 @@ def load_base_model_and_tokenizer(
     prefer_bf16: bool = True,
     gradient_checkpointing: bool = True,
     device: str | torch.device | None = None,
-    trust_remote_code: bool = False,
 ) -> tuple[nn.Module, Any, dict[str, Any]]:
-    """Load RLHF-free base model with BF16-first + automatic 4-bit OOM fallback + MultimodalLM/CPU support."""
-    import transformers
+    """Load RLHF-free base model with BF16-first + automatic 4-bit OOM fallback + CPU fallback."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    tok_kwargs: dict[str, Any] = {}
-    if trust_remote_code:
-        tok_kwargs["trust_remote_code"] = True
-    try:
-        tokenizer = AutoTokenizer.from_pretrained(model_name, **tok_kwargs)
-    except Exception:
-        from transformers import AutoProcessor
-
-        proc = AutoProcessor.from_pretrained(model_name, **tok_kwargs)
-        tokenizer = getattr(proc, "tokenizer", proc)
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-
-    def _from_pretrained_auto(**kwargs: Any) -> nn.Module:
-        if trust_remote_code:
-            kwargs["trust_remote_code"] = True
-        candidates: list[Any] = [AutoModelForCausalLM]
-        for cls_name in ("AutoModelForMultimodalLM", "AutoModelForImageTextToText"):
-            cls = getattr(transformers, cls_name, None)
-            if cls is not None:
-                candidates.append(cls)
-        last_exc: Exception | None = None
-        for cls in candidates:
-            try:
-                return cls.from_pretrained(model_name, **kwargs)
-            except (ValueError, KeyError, TypeError, NotImplementedError) as exc:
-                msg = str(exc).lower()
-                if (
-                    kwargs.get("attn_implementation") == "sdpa"
-                    and ("attn_implementation" in msg or "scaled_dot_product_attention" in msg or "sdpa" in msg)
-                ):
-                    retry_kwargs = dict(kwargs)
-                    retry_kwargs["attn_implementation"] = "eager"
-                    try:
-                        return cls.from_pretrained(model_name, **retry_kwargs)
-                    except (ValueError, KeyError, TypeError, NotImplementedError) as exc2:
-                        last_exc = exc2
-                        continue
-                last_exc = exc
-                continue
-        assert last_exc is not None
-        raise last_exc
 
     use_cuda, cuda_idx = _resolve_target_device(device)
     runtime_info: dict[str, Any] = {
@@ -1020,7 +767,8 @@ def load_base_model_and_tokenizer(
     extra_kwargs = _extra_from_pretrained_kwargs()
 
     if not use_cuda:
-        model = _from_pretrained_auto(
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name,
             **{dtype_key: torch.float32},
             **extra_kwargs,
             low_cpu_mem_usage=True,
@@ -1051,7 +799,8 @@ def load_base_model_and_tokenizer(
             bnb_4bit_compute_dtype=compute_dtype,
             bnb_4bit_use_double_quant=True,
         )
-        return _from_pretrained_auto(
+        return AutoModelForCausalLM.from_pretrained(
+            model_name,
             quantization_config=bnb_config,
             device_map={"": cuda_idx},
             low_cpu_mem_usage=True,
@@ -1065,7 +814,8 @@ def load_base_model_and_tokenizer(
     else:
         oom_fallback = False
         try:
-            model = _from_pretrained_auto(
+            model = AutoModelForCausalLM.from_pretrained(
+                model_name,
                 **{dtype_key: compute_dtype},
                 device_map={"": cuda_idx},
                 low_cpu_mem_usage=True,
